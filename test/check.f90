@@ -1,0 +1,33 @@
+! Runs every test suite. Use: fpm test --profile debug
+program check
+   use, intrinsic :: iso_fortran_env, only: error_unit
+   use testdrive, only: run_testsuite, new_testsuite, testsuite_type
+   use test_shape, only: collect_shape
+   use test_transfer, only: collect_transfer
+   use test_force, only: collect_force
+   use test_grid, only: collect_grid
+   use test_g2p, only: collect_g2p
+   use test_particles, only: collect_particles
+   implicit none
+   type(testsuite_type), allocatable :: suites(:)
+   integer :: stat, is
+
+   stat = 0
+   allocate(suites(6))
+   suites(1) = new_testsuite("shape", collect_shape)
+   suites(2) = new_testsuite("transfer", collect_transfer)
+   suites(3) = new_testsuite("force", collect_force)
+   suites(4) = new_testsuite("grid", collect_grid)
+   suites(5) = new_testsuite("g2p", collect_g2p)
+   suites(6) = new_testsuite("particles", collect_particles)
+
+   do is = 1, size(suites)
+      write(error_unit, '("# Testing: ", a)') suites(is)%name
+      call run_testsuite(suites(is)%collect, error_unit, stat)
+   end do
+
+   if (stat > 0) then
+      write(error_unit, '(i0, " test(s) failed")') stat
+      error stop
+   end if
+end program check

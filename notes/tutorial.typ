@@ -1,0 +1,775 @@
+#import "template.typ": *
+#let julia-tip = status("JULIA", purple)
+
+= 1D tutorial <ch-tutorial>
+
+A simple 1D explicit MPM, built step by step as a tutorial. The goal is to learn Julia and
+rebuild the MPM fundamentals while producing code that is verifiably accurate. Started
+2026-09-29.
+
+*This chapter is a working notebook, not polished documentation.* It records the questions
+asked, the answers given (including wrong ones), where things were confusing and how they were
+resolved, and the review of each exercise. It will be cleaned up later into material for other
+users. Entries are tagged:
+#question a question posed during the tutorial;
+#confusion something that was unclear or wrong, with the correction;
+#insight a point worth keeping in the cleaned-up version;
+#julia-tip a Julia language or idiom point.
+
+== How we work
+
+- *You write the code, Claude guides and reviews.* Each step starts with the idea, then a small
+  task, then a review of the code, including where it is not idiomatic Julia and why.
+- *Every piece is tested before moving on*, against a mathematical property (e.g. the shape
+  functions sum to 1) or an exact solution.
+- *The pace follows the answers.* Steps are skipped when something is easy and broken down when
+  it is not; "too slow" or "back up" at any point adjusts it.
+- *Decisions go in the notes.* Anything settled along the way is recorded in @ch-design.
+
+== Roadmap
+
++ *The physics.* The 1D momentum equation and its weak form, where every MPM formula comes
+  from.
++ *Grid and shape functions.* Linear hat functions and their gradients.
++ *Particle-to-grid (P2G).* Mapping mass and momentum to the grid, then checking that total
+  mass and momentum are conserved.
++ *Internal force and the grid update.*
++ *Grid-to-particle (G2P) and the particle update.* Velocity, position, strain and stress.
++ *Verification.* The vibrating elastic bar: compare against the exact solution and check that
+  the error drops at the expected rate as the grid is refined.
+
+Julia concepts come in as they are needed: arrays, structs, functions, testing, then type
+parameters and multiple dispatch.
+
+== Warm-up questions
+
+Answered in your own words, without looking anything up; "not sure" is a useful answer. The
+answers set where the tutorial starts. Follow-up questions are numbered under their parent
+question: Q1.1 is the first follow-up to Q1, Q2.1 the first to Q2, and so on.
+
++ *The MPM cycle.* Describe one time step as the list of things that happen, in order. Which
+  quantities belong to the particles permanently, and which exist on the grid only during the
+  step?
+
++ *Where the internal force comes from.* In most MPM codes the internal force at grid node $i$
+  is written (in 1D)
+  $ f_i^"int" = - sum_p V_p sigma_p (partial N_i) / (partial x) (x_p). $
+  Why is there a _gradient_ of the shape function, and where does the minus sign come from? Say
+  what mathematical step produces it, even roughly.
+
++ *Shape functions.* For a linear hat function $N_i (x)$ on a uniform grid with spacing $h$,
+  what is $partial N_i \/ partial x$ at a particle? What problem does that cause when a particle
+  crosses from one cell into the next?
+
++ *Julia.* Have you written your own Julia functions or `struct`s before? Do you know what
+  `Vector{Float64}` means, or what the `!` at the end of a name like `push!` signals?
+
+=== Answers
+
+==== Q1: the MPM cycle (2026-09-29)
+
+*Answer given.* Particles carry strain and stress history, velocity, displacement,
+acceleration, mass, volume (density). What is mapped to the grid depends on the integration
+scheme. In the original MPM, particle mass, velocity and acceleration are mapped to the grid,
+and the grid is then updated with a scheme similar to FEM.
+
+*Review.* The overall picture is right: particles carry the history, the grid is where the
+equations of motion are solved, and the grid solve looks like explicit FEM with a lumped mass
+matrix. Corrections:
+
+- #confusion *Momentum is mapped, not velocity.* The grid receives mass
+  $m_i = sum_p N_(i p) m_p$ and momentum $p_i = sum_p N_(i p) m_p v_p$ (where
+  $N_(i p) = N_i (x_p)$). Grid velocity is recovered as $v_i = p_i \/ m_i$, a mass-weighted
+  average. See the follow-up question below.
+- #confusion *Acceleration is not mapped from the particles.* It is computed on the grid from
+  forces, $a_i = (f_i^"int" + f_i^"ext") \/ m_i$. It does not need to be stored on the
+  particles. The FLIP update uses it transiently to increment particle velocity.
+- #confusion *Stress is not mapped either.* It stays on the particles and enters the grid only
+  through the internal force, $f_i^"int" = - sum_p V_p sigma_p partial_x N_i (x_p)$.
+- #confusion *The scheme does not change what is mapped, only when stress is updated.* USF,
+  USL and MUSL all map mass and momentum. They differ in whether the particle stress is updated
+  before or after the grid momentum update, and whether the grid velocity is recomputed before
+  the stress update. Schemes that _do_ map more are APIC and MLS-MPM, which also transfer an
+  affine velocity field.
+- Particle state, precisely: position $x_p$, velocity $v_p$, mass $m_p$ (constant), volume
+  $V_p$ (or deformation gradient $F_p$, with $V_p = F_p V_p^0$), stress $sigma_p$, and any
+  constitutive history variables. Displacement is just $x_p - x_p^0$; position is what the code
+  needs.
+- Missing from the answer: the order of the steps, that the grid is wiped every step, and how
+  the particle strain increment is obtained (from the grid velocity gradient at the particle).
+
+#insight *One explicit MPM step (USL), 1D:*
++ Reset the grid to zero.
++ P2G: $m_i = sum_p N_(i p) m_p$, $p_i = sum_p N_(i p) m_p v_p$,
+  $f_i = - sum_p V_p sigma_p partial_x N_(i p) + f_i^"ext"$.
++ Grid update: $p_i arrow.l p_i + Delta t f_i$; apply boundary conditions.
++ G2P: $v_p arrow.l v_p + Delta t sum_i N_(i p) f_i \/ m_i$ (FLIP),
+  $x_p arrow.l x_p + Delta t sum_i N_(i p) p_i \/ m_i$.
++ Particle strain and stress: $Delta epsilon_p = Delta t sum_i partial_x N_(i p) v_i$ using the
+  updated grid velocity, then $sigma_p$ from the constitutive model, $V_p arrow.l
+  (1 + Delta epsilon_p) V_p$.
+
+#question *Q1.1:* why is momentum mapped and velocity recovered as $p_i \/ m_i$, rather than
+mapping velocity directly as $v_i = sum_p N_(i p) v_p$? What goes wrong in the second version?
+
+*Answer given.* Momentum is mapped so the velocity is weighted by mass. Particles can have
+different masses/densities, so when they are combined at a node they need to be weighted. It
+probably also makes the numerics smoother.
+
+*Review.* The key idea is right: grid velocity is a *mass-weighted average* of nearby particle
+velocities, $v_i = (sum_p N_(i p) m_p v_p) \/ (sum_p N_(i p) m_p)$. (The answer said "momentum
+instead of mass"; it meant "instead of velocity".) Two things were missing, and "smoother" is
+not the reason:
+
+- #insight *It reproduces a uniform velocity exactly.* If every particle moves at the same
+  $v$, the mass-weighted average gives $v_i = v$ at every node. The direct version gives
+  $v_i = v sum_p N_(i p)$, which is not $v$ in general. For a single particle halfway between
+  two nodes, $N_(i p) = 1\/2$ and each node gets $v\/2$: a rigid translation is wrongly slowed
+  down.
+- #insight *It conserves momentum exactly.* Because the shape functions sum to one at every
+  point (*partition of unity*, $sum_i N_i (x) = 1$), the total grid momentum equals the total
+  particle momentum. See Q1.2.
+- #confusion "Smoother numerics" is not the reason; it is consistency (a uniform field is
+  reproduced) and conservation.
+
+#insight *The small-mass problem.* Dividing by $m_i$ is also a known weakness. A node at the
+edge of the material may be touched only by the tail of one particle's shape function, so
+$m_i$ is tiny and $f_i \/ m_i$ can be huge. This shows up later as spurious particle velocities
+at free surfaces; codes guard against it with a mass cutoff.
+
+#question *Q1.2:* using partition of unity, show in one or two lines that total momentum is
+conserved in P2G, i.e. $sum_i p_i = sum_p m_p v_p$.
+
+*Answer given.* The shape functions are a partition of unity, so weighting by them at the
+particle location ensures momentum is conserved.
+
+*Review.* Correct reasoning, stated rather than shown. The two lines:
+$ sum_i p_i = sum_i sum_p N_i (x_p) m_p v_p
+  = sum_p m_p v_p underbrace(sum_i N_i (x_p), = 1)
+  = sum_p m_p v_p. $
+The only step is *swapping the order of the two sums*, which lets partition of unity act at each
+particle. The same argument gives mass conservation, $sum_i m_i = sum_p m_p$.
+
+#insight *Why write it out.* Each such identity becomes a unit test: after P2G, check
+`sum(grid.m) ≈ sum(particles.m)` and `sum(grid.p) ≈ sum(particles.m .* particles.v)` to
+round-off. The shape-function test is `sum(N) ≈ 1` at arbitrary points. Knowing _why_ a
+property holds is what tells you which tests to write.
+
+==== Q2: where the internal force comes from (2026-09-29)
+
+*Answer given.* It comes from the Galerkin formulation: the divergence of the stress is
+transferred onto the shape function. The minus sign comes from solving for the acceleration.
+
+*Review.* The first half is right: the weak form moves the derivative from the stress onto the
+test function, and in Galerkin the test functions are the shape functions $N_i$. The explanation
+of the minus sign is not right.
+
+#confusion *The minus sign comes from integration by parts, not from solving for the
+acceleration.* It is already there before anything is solved for. Derivation in 1D:
+
++ Strong form (momentum balance): $rho a = (partial sigma) / (partial x) + rho b$.
++ Multiply by a test function $w$ and integrate over the body:
+  $ integral w rho a dif x = integral w (partial sigma) / (partial x) dif x
+    + integral w rho b dif x. $
++ Integrate the stress term by parts:
+  $ integral w (partial sigma) / (partial x) dif x
+    = [w sigma]_"boundary" - integral (partial w) / (partial x) sigma dif x. $
+  *This is where the minus sign comes from.* The boundary term $[w sigma]$ is the applied
+  traction $overline(t)$ at the ends of the bar.
++ Galerkin: $w = N_i$ and $a = sum_j N_j a_j$. This gives one equation per node,
+  $ sum_j M_(i j) a_j = - integral (partial N_i) / (partial x) sigma dif x
+    + N_i overline(t) |_"boundary" + integral N_i rho b dif x, $
+  i.e. $bold(M) bold(a) = bold(f)^"int" + bold(f)^"ext"$ with the minus sign inside
+  $bold(f)^"int"$.
++ MPM step: the integrals are evaluated with the *particles as quadrature points*,
+  $integral g(x) dif x approx sum_p V_p g(x_p)$, and the mass matrix is lumped
+  ($M_i = sum_p N_(i p) m_p$). That gives
+  $f_i^"int" = - sum_p V_p sigma_p partial_x N_i (x_p)$.
+
+#insight *Why move the derivative onto the shape function at all.* With linear hat functions
+the strain, and so the stress, is piecewise constant and jumps between cells, so
+$partial sigma \/ partial x$ does not exist in the ordinary sense. After integration by parts
+only $sigma$ itself is needed, and $partial N_i \/ partial x$ is known exactly. The weak form
+also produces the traction boundary condition naturally, through the boundary term.
+
+#insight *Particles are the quadrature points.* In FEM the integrals use Gauss points fixed in
+each element. In MPM they use the particles, which move and are not at optimal locations.
+This is the root of several MPM accuracy problems, including the grid-crossing error (Q3).
+
+#question *Q2.1:* the boundary term $[N_i sigma]$ at the end of the bar is the applied
+traction. What does it equal at a free end, and what does that mean for how a traction-free
+surface has to be enforced in the code?
+
+*Answer given (2026-09-30).* The code has to treat the surface as a new surface to interpolate
+over: in 2D there are basis functions on the boundary line, in 3D a surface of shape functions.
+Not entirely sure.
+
+*Review.* This answers a different question: how to apply a _non-zero_ traction. For that, the
+answer is right in spirit: the traction is integrated over the boundary, which is a line in 2D
+and a surface in 3D. (In MPM this is awkward because the boundary is not tracked explicitly;
+tractions are usually applied as forces on the particles near the surface.)
+
+#confusion *At a free end the boundary term is zero, so the code does nothing.* A free
+surface has zero traction, $sigma n = 0$, so $[N_i sigma]_"free end" = 0$ and the term
+drops out of $f_i$. The weak form satisfies the traction-free condition automatically, in an
+average (weak) sense, without any code. This is why a traction condition is called a *natural*
+boundary condition.
+
+#insight *Natural vs essential boundary conditions.*
+- *Natural* (traction, Neumann): enters through the boundary term of the weak form. Zero
+  traction needs no code at all; a non-zero traction is added to $f^"ext"$.
+- *Essential* (displacement / velocity, Dirichlet): not in the weak form. It must be imposed
+  directly on the grid, by setting the nodal momentum (or velocity) and force components to
+  the prescribed values after P2G and after the grid update.
+
+In MPM the free surface usually lies _inside_ a cell, not at a node. The weak form still holds,
+because the integrals run over the material (the particles), and the material boundary is where
+$sigma n = 0$. Nodes just outside the material simply receive small contributions, which is
+where the small-mass problem (Q1.1) comes from.
+
+#question *Q2.2 (open):* the verification problem is a 1D bar fixed at $x = 0$ and free at
+$x = L$. Which end needs code in the solver, and what exactly does that code do to the grid,
+and at which points in the step?
+
+==== Q3: shape functions and cell crossing (2026-09-30)
+
+*Answer given.* For linear functions there is a cell-crossing instability. The derivatives of
+the shape functions are discontinuous, which makes quantities that depend on them (stresses
+and strains) oscillate, and numerical instabilities result.
+
+*Review.* The right problem and the right root cause. The first half of the question (what the
+gradient actually is) was skipped, and the mechanism can be made more precise.
+
+- *The gradient.* For node $i$ at $x_i$ with spacing $h$,
+  $N_i (x) = 1 - |x - x_i| \/ h$ for $|x - x_i| < h$ (zero outside), so
+  $ (partial N_i) / (partial x) = cases(
+      + 1 \/ h & "for" x_i - h < x < x_i,
+      - 1 \/ h & "for" x_i < x < x_i + h,
+      0 & "otherwise".
+    ) $
+  It is constant inside each cell and jumps by $2\/h$ at the node.
+- #insight *The mechanism is a quadrature error in the internal force.* Take a uniform stress
+  $sigma$. That is an equilibrium state, so every interior node should get
+  $f_i^"int" = 0$. From Q2, $f_i^"int" = -sigma sum_p V_p partial_x N_(i p)$, which is zero
+  only if the particle sum reproduces $integral partial_x N_i dif x = 0$: the $+1\/h$
+  contributions from the left cell must exactly cancel the $-1\/h$ contributions from the right
+  cell. When a particle crosses the node, its contribution flips sign in one step. The balance
+  is broken and a node that should be in equilibrium gets a sudden, spurious force. That force
+  does not shrink as the grid is refined, because $partial_x N$ scales like $1\/h$.
+- #confusion Strictly, it is not the stresses and strains that oscillate first: it is the
+  _nodal forces_, through bad quadrature. The spurious forces then cause spurious velocities,
+  which pollute the strain and stress on the next step.
+- Fixes all make the gradient continuous or smooth out the quadrature: GIMP (particles have a
+  finite size, so the gradient is averaged over it), B-splines (continuous gradients), and
+  CPDI.
+
+#question *Q3.1 (open):* node $0$ at $x = 0$, $h = 1$, uniform stress $sigma$, every particle
+has volume $V$. The left cell $(-1, 0)$ holds 2 particles and the right cell $(0, 1)$ holds 3.
+Compute $f_0^"int"$ by hand. What should it be for a uniform stress, and what does the
+difference tell you?
+
+== Switch to Fortran (2026-12-19)
+
+- The 1D code will be written in Fortran, in `~/Documents/CriticalSoilModels/fortMPM`, not in Julia. The physics
+  answers above carry over unchanged; the Julia tips and Julia-specific design choices do not.
+- Way of working: the user writes most of the 1D code by hand, Claude acts as an advisor
+  (poses the step, reviews, suggests tests). Once the code is verified, different ways to
+  optimize it are explored, with the simple version kept as the reference.
+- Q2.2 and Q3.1 are still open. Q2.2 is needed at the grid update step, Q3.1 at the
+  internal force step.
+
+=== Step 1: grid and shape functions (set 2026-12-19)
+
+*Task.* For a particle at $x_p$ on a uniform grid with origin $x_0$ and spacing $h$, write a
+pure procedure that returns the left node index, the two values $N$ and the two gradients
+$partial_x N$. Test at many random points that $sum_i N_i = 1$,
+$sum_i partial_x N_i = 0$ and $sum_i N_i x_i = x_p$.
+
+#question *S1.1 (open):* what should happen when a particle sits exactly on a node, and when it
+sits exactly on the last node of the grid?
+
+*Answer given (2026-12-19).* A particle exactly on a node belongs to the cell on its right. On
+the last node it just belongs to that node: the shape function is 1 and it will just sit there.
+
+*Review.* The first part is right, and it is what `floor` gives. For the last node the value
+$N = 1$ is right, but two points were missed:
+
+- #confusion *The last node has no cell on its right.* The same rule makes the last node the
+  _left_ node, so the routine points to a right node that does not exist. Its weight is 0, but
+  P2G still reads and writes that array entry, which is out of bounds.
+- #confusion *$N = 1$ does not mean the particle stays put.* It moves with the velocity of that
+  node. Its gradients are $plus.minus 1\/h$, not zero, so it also contributes internal force.
+
+#question *S1.2 (open):* which cell should own a particle on the last node, what are $N$ and
+$partial_x N$ there, and what is the smallest change to the index calculation that does it? What
+should happen to a particle that is truly outside the grid?
+
+==== Exercise S1.2: shape functions by hand (set 2026-12-19)
+
+Grid: $x_0 = 0$, $h = 1$, 4 nodes at $x = 0, 1, 2, 3$, so cells 1 to 3. The left node is found with
+`i = floor((xp - x0)/h) + 1`.
+
+*Part 1.* Fill in what the formula gives, before fixing anything.
+
+// FILL IN: type inside the empty [ ] brackets. Use $ $ for math, e.g. [$-1$].
+#table(
+  columns: (auto, 1fr, 1fr, 1fr, 1fr, 1fr, 1fr),
+  align: center,
+  table.header([$x_p$], [`i`], [`i+1`], [$N_1$], [$N_2$], [$partial_x N_1$], [$partial_x N_2$]),
+  //         i    i+1  N1   N2   dN1  dN2
+  [$0.25$], [1], [2], [$0.75$], [$0.25$], [$-1$], [1],
+  [$1.0$],  [2], [3], [1], [0], [$-1$], [1],
+  [$3.0$],  [4], [5], [1], [dne], [$-1$], [dne],
+)
+
+*Part 2.* What goes wrong in the $x_p = 3.0$ row, and which cell should own that particle?
+
+_Answer:_
+
+In the last cell the provided formula puts the particle wants the function to calculate the value for a cell that doesn't exist.
+
+Alright let's think about this. can't i just set the formula for the mapping to only let the index be the max value.
+
+*Review of parts 1 and 2 (2026-12-19).* The table above has since been corrected. As first filled
+in, $partial_x N_1$ was $1, 1, 1$ and $partial_x N_2$ was $-1, -1$, dne, and $N_1$ was 0 in the
+$x_p = 3.0$ row.
+
+- The indices are right in every row, and so are $N_1$ and $N_2$ for $x_p = 0.25$ and $1.0$.
+- #confusion *The gradient signs are swapped.* The particle is to the _right_ of its left node, on
+  the falling side of that node's hat, so $partial_x N_1 = -1\/h$. It is on the rising side of
+  the right node's hat, so $partial_x N_2 = +1\/h$.
+- #insight *The check $partial_x N_1 + partial_x N_2 = 0$ does not catch this*, since swapped signs
+  still cancel. A check that does: $x_i partial_x N_1 + x_(i+1) partial_x N_2 = 1$, the slope of
+  the field $f(x) = x$. In the solver, swapped signs would reverse both the strain and the
+  internal force. For a linear elastic bar the two reversals cancel, so the motion can look right
+  while every stress has the wrong sign. A soil model, which treats tension and compression
+  differently, would then fail.
+- #confusion In the $x_p = 3.0$ row, $N_1 = 1$, not 0: the particle is exactly on node 4.
+- Part 2 is right: the formula asks for a cell that does not exist. Limiting the index to a
+  maximum value is the right idea.
+
+#question *S1.3:* what should that maximum be, given that `i` is the _left_ node of a cell?
+
+*Answer given.* The largest value `i` can have is `Nn - 1`.
+
+*Review.* Correct: `Nn` nodes make `Nn - 1` cells, and each cell is named by its left node.
+
+*Part 3.* Redo that row with the cell you chose, then check it.
+
+#table(
+  columns: (auto, 1fr, 1fr, 1fr, 1fr, 1fr, 1fr),
+  align: center,
+  table.header([$x_p$], [`i`], [`i+1`], [$N_1$], [$N_2$], [$partial_x N_1$], [$partial_x N_2$]),
+  //         i    i+1  N1   N2   dN1  dN2
+  [$3.0$],  [3], [4], [0], [1], [$-1$], [1],
+)
+
+#table(
+  columns: (1fr, auto, auto),
+  align: (left, center, center),
+  table.header([*Check*], [*Value*], [*Passes?*]),
+  [$N_1 + N_2 = 1$], [1], [yes],
+  [$partial_x N_1 + partial_x N_2 = 0$], [0], [yes],
+  [$N_1 x_i + N_2 x_(i+1) = x_p$], [3], [yes],
+  [$x_i partial_x N_1 + x_(i+1) partial_x N_2 = 1$], [1], [yes],
+)
+
+*Answer given.* $N_1 = 1$ and $N_2 = 0$.
+
+*Review.* #confusion These are swapped (the table shows the corrected values). Once `i` is limited
+to 3, the cell runs from node 3 to node 4 and the particle sits on its _right_ node, so $N_1 = 0$ and
+$N_2 = 1$. The particle still takes everything from node 4; only its place in the pair changed.
+
+*Part 4.* Write a formula for `i` that picks that cell on its own.
+
+```fortran
+i = min(floor((xp - x0)/h) + 1, Nn - 1)
+```
+
+*Review.* The answer was given as `min(float((xp - x0)/h+1, Nn-1)`, which is right apart from a
+missing parenthesis and `float` for `floor`. #confusion In Fortran, `float` converts an integer to a
+real. `floor` rounds down to an integer, which is what an index needs.
+
+*Part 5.* What does the new formula give for $x_p = 3.7$, which is outside the grid? Is that what
+you want to happen?
+
+*Answer given.* The particle has left the mesh if `xp > h*(Nn-1)` or `xp < 0`.
+
+*Review.* The right check, and it correctly keeps a particle exactly on the last node. It assumes
+$x_0 = 0$; in general the limits are `x0` and `x0 + h*(Nn-1)`. The values at $x_p = 3.7$ were not
+worked out:
+
+- `i = 3`, $N_1 = 3 - 3.7 = -0.7$ and $N_2 = 3.7 - 2 = 1.7$.
+- #insight *All four checks still pass*, because they hold for any point on the two straight lines,
+  inside the cell or not. P2G would give node 3 a _negative_ mass, while total mass and momentum
+  would still be conserved exactly. A test for $0 <= N <= 1$, or the position check, catches it.
+- On the left, `min` does nothing: $x_p < 0$ gives `i = 0` or less, which is out of bounds.
+
+==== Code review: `mpm_shape.f90`, first version (2026-12-19)
+
+The structure and the shape function formulas are right. It does not compile yet. Points found:
+
+- #confusion *Parenthesis in the index.* `floor(xp - x0)/h + 1` rounds down before dividing by `h`.
+  The division has to happen inside `floor`. LFortran caught it, because dividing by `h` makes the
+  argument of `min` real while the other is an integer.
+- #confusion *Off by one in the local coordinate.* `x0 + i*h` is the position of the _right_ node.
+  With node $j$ at $x_0 + (j - 1) h$, the left node is at `x0 + (i - 1)*h`.
+- #confusion *The gradients are missing $1\/h$.* `[-1, 1]` is only right when $h = 1$. The table tests
+  use $h = 1$ and cannot see this; the random-point test uses $h = 0.37$.
+- `if(...)` does not return a value in Fortran. A comparison is already a logical, so it can be
+  assigned directly.
+- `is_inside` uses `>` and `<`, which leaves out particles exactly on the first or last node.
+
+*Second version.* The index and the gradients are now right. Still open:
+
+- #confusion *The local coordinate divides where it should subtract.* `(xp - x0)/(h*i)` happens to be
+  right in cell 1 with $h = 1$, but at $x_p = 1.0$ (`i = 2`) it gives 0.5 instead of 0.
+- #insight *Units find this without a test.* `(xp - x0)/(h*i)` has no units, and dividing by `h` again
+  gives 1/length, but a shape function has no units.
+- `is_inside` still uses `if(...)` as a value, and still leaves out the two ends.
+
+*Third version.* The local coordinate now subtracts, and the logic of `is_inside` is right, with both
+ends included. Still open:
+
+- #confusion *`h*i` is not the position of node `i`.* Node 1 is at `x0`, not at `h`: the grid origin is
+  missing, and the count starts from 1, so it is `x0 + (i - 1)*h`.
+- `not(...)` is Fortran's _bitwise_ function for integers. The logical operator is `.not.`, with dots.
+
+*Final version: all 5 tests pass with LFortran and gfortran (2026-12-19).* The user found and fixed the
+last bug, `i` instead of `i - 1` in the node position, using the printed test values. Claude then
+tidied the file without changing the method.
+
+#insight *Draw it first.* The index arithmetic was hard to hold in the head. What helps: sketch the
+cell, label it with easy numbers, read the answer off the sketch, and only then write the formula.
+
+=== Step 2: particle-to-grid, P2G (set 2026-12-19)
+
+#question *S2.1 (open):* two nodes at $x = 0$ and $1$, and one particle at $x_p = 0.25$ with mass 2 and
+velocity 3. Draw it. How much mass and momentum does each node get, and what are the totals?
+
+*Answer given (2026-12-19).* Node 1 gets mass 1.5 and momentum 4.5, node 2 gets the rest, and both
+totals match. It was surprising that both nodes have the same velocity; the first guess was that they
+would differ. In hindsight it makes sense: there is only one particle, and the grid should reflect the
+particles.
+
+*Review.* All correct. Node 2 gets mass 0.5 and momentum 1.5, and both nodes have velocity 3.
+
+#insight *Why the velocities are equal.* With one particle the weight cancels:
+$v_i = (N_i m_p v_p) \/ (N_i m_p) = v_p$. The shape function decides how _much_ a particle contributes to
+a node, not what velocity it brings. Nodal velocities differ only when particles with different
+velocities are weighted differently.
+
+#question *S2.2 (open):* add a second particle at $x_p = 0.75$ with mass 2 and velocity $-1$. Find the mass,
+momentum and velocity of each node, and the totals. Then compare the total kinetic energy of the
+particles with that of the grid.
+
+*Answer given (2026-12-19).* Node 1 has mass 2 and momentum 4. The kinetic energies should not match, and
+the particles should have more: for the particles the velocity is squared before adding, while for the
+nodes it is squared after adding.
+
+*Review.* Correct, and the reason is exactly right. The rest: node 2 has mass 2 and momentum 0, so the
+velocities are 2 and 0. The particles have kinetic energy $9 + 1 = 10$ and the grid has $4 + 0 = 4$.
+
+#insight *P2G conserves mass and momentum but not kinetic energy.* Averaging opposing velocities removes
+the part of the motion that the grid cannot represent. The two are equal only when the particles
+sharing a node move together, as in S2.1. This is why the way velocity is mapped back (PIC or FLIP)
+matters so much.
+
+=== Step 2 code: `particles_to_grid`
+
+The template is in `src/mpm_transfer.f90` and the tests are in `test/test_transfer.f90`. S2.1 and S2.2
+are the first two tests.
+
+==== Code review: `particles_to_grid` (2026-12-20)
+
+The user wrote the loop in three passes. All 9 tests pass with LFortran and gfortran. Found along the way:
+- #confusion The loop ran over `i`, the cell number, up to `p_i`, which never had a value. The loop counts
+  _particles_, `do p_i = 1, size(mp)`, and the cell comes back from the shape function routine.
+- The whole array `xp` was passed where one position, `xp(p_i)`, was expected. The compiler caught this.
+- A typo, `p_1` for `p_i`.
+- #insight The momentum lines first had no shape function, so both nodes received the particle's full momentum and
+  the total doubled. Mass and momentum are shared between the nodes with the same weights.
+
+=== Step 3: internal force and the grid update (set 2026-12-20)
+
+The stress in a particle pushes or pulls on the nodes of its cell:
+$ f_i^"int" = - sum_p V_p sigma_p (partial N_i) / (partial x) (x_p). $
+
+#question *S3.1 (open):* one particle at $x_p = 0.25$ in a cell of length $h = 1$, with volume $V_p = 1$ and stress
+$sigma_p = 10$ (tension positive).
++ What is the force on node 1 and on node 2?
++ What do they add up to, and why should it be that?
++ Draw the arrows. Do they pull the nodes together or push them apart? Does that fit tension?
++ The particle moves to $x_p = 0.75$. What changes?
+
+*S3.1, answered (2026-12-20):* $f_1 = +10$, $f_2 = -10$. The nodes are pulled together, as tension should do, and
+moving the particle within the cell changes nothing.
+- #confusion The first answer was $-2.5$ and $+2.5$: the position $0.25$ was used in place of the gradient, and the
+  minus sign in front was missed. The gradient is the _slope_ of the shape function, $plus.minus 1 \/ h$.
+- #insight Self-check: if 0.25 were in the force, moving the particle would change it. But the gradient is constant.
+- #insight The forces sum to zero because the gradients are equal and opposite, since the shape functions sum to 1.
+  So internal forces never change the total momentum.
+
+=== Step 3 code: `internal_force`
+
+The template is in `src/mpm_force.f90` and the tests are in `test/test_force.f90`. It is a separate kernel from P2G,
+because USF and MUSL update the stress at other points in the step.
+
+==== Code review: `internal_force` (2026-12-20)
+
+Written by the user and correct on the first try. All 13 tests pass with LFortran and gfortran.
+
+#question *S3.2 (open): cell crossing.* Three nodes at $x = 0, 1, 2$. Four particles at $0.25, 0.75, 1.25, 1.75$, each
+with $V_p = 0.5$ and the same stress $sigma_p = 10$.
++ What is the force on the middle node? Does that fit a bar in uniform tension?
++ The particle at $0.75$ moves to $1.01$. Nothing else changes. What is the force on the middle node now?
++ What would that force do to the node, although the stress is still uniform?
+
+*S3.2, answered (2026-12-20), correct:*
+- Before: $-5 - 5 + 5 + 5 = 0$ on the middle node. Equilibrium, as it should be in uniform tension.
+- After the particle crosses: $-5$ from the one particle on the left and $+15$ from the three on the right, so $+10$.
+  The node is pulled right although the stress is uniform.
+- #insight Cell crossing: the gradient of a linear shape function jumps from $+1\/h$ to $-1\/h$ at the node, so a tiny
+  move flips the sign of a particle's force. The force is wrong although the stress is right. Smooth gradients
+  (B-splines) or particles with a width (GIMP) make the change gradual.
+- For the vibrating bar, keep the motion small enough that no particle crosses a cell.
+
+=== Step 4: the grid update (set 2026-12-20)
+
+On the grid, force changes momentum: $p_i^"new" = p_i + Delta t thin f_i$, and velocity is $v_i = p_i \/ m_i$.
+
+#question *S4.1 (open):* the middle node of S3.2 has mass 2 and starts at rest. The false force is $+10$ and
+$Delta t = 0.1$.
++ What are its new momentum and velocity?
++ Node 1 is fixed to a wall. The particles still give it a force. What must its momentum be after the update, and
+  what supplies the balancing force?
++ Node 5 of a longer grid has no particles near it. What goes wrong when computing $v_i = p_i \/ m_i$ there, and
+  what should the code do?
+
+#question *Do B-splines fix cell crossing, or only reduce it?* (asked by the user, who was right to doubt it)
+
+There are two errors. B-splines remove the first and reduce the second.
++ *The jump:* a linear gradient flips sign at the node, so the force jumps. B-spline gradients are continuous
+  (quadratic and higher), so the jump is gone.
++ *The integration error:* the particles are the integration points, and once they are unevenly placed the sum is
+  not exact. This stays, but is smaller for smoother functions.
+
+False force near the node in S3.2, as the one particle moves (exact answer: 0):
+#table(
+  columns: 4,
+  table.header([Particle at], [0.75], [0.99], [1.01]),
+  [Linear], [0], [0], [10],
+  [Quadratic], [0], [2.40], [2.45],
+)
+
+Largest false force inside a long, evenly stretched bar with stress 10 and 2 particles per cell:
+#table(
+  columns: 4,
+  table.header([Stretch], [Linear], [Quadratic], [Cubic]),
+  [1%], [5.05], [0.04], [0.000],
+  [10%], [5.5], [0.41], [0.04],
+  [30%], [6.5], [1.8], [0.33],
+)
+- #insight With linear functions the error is large even at 1% stretch. With B-splines it grows gradually with the
+  deformation.
+
+*S4.1, answered (2026-12-20), correct:* (1) momentum 1, velocity 0.5. (2) Zero momentum: the wall supplies the
+reaction. (3) Skip the empty nodes.
+- For an empty node the problem is the division: $0 \/ 0$ gives NaN, which then spreads to the particles.
+- #insight A _nearly_ empty node is worse. When a particle only just reaches a node, the mass it gives is tiny, but the
+  force is full size because the gradient is constant. Then $f \/ m$ is enormous. So nodes at or below a small
+  `min_mass` are treated as empty.
+
+=== Step 4 code: `update_grid`
+
+The template is in `src/mpm_grid.f90` and the tests are in `test/test_grid.f90`. It returns both the acceleration and
+the new velocity, because FLIP uses the acceleration and PIC uses the velocity.
+
+#question *Can a `pure` procedure contain an `if`? (2026-12-21)* Yes. `pure` forbids _side effects_, not decisions:
+no changes to `intent(in)` arguments or module variables, no printing or file I/O, no `stop`, and only `pure`
+procedures may be called. `if`, `select case`, loops and `merge` are all allowed. A draft line `dt = if (...)` failed
+for two other reasons: `if` is a statement, not a value, and `dt` is `intent(in)`.
+
+#question *Should the grid update skip inactive nodes, like Taichi?*
+- Taichi stores the grid in blocks (for example 4 by 4 by 4 nodes). A block is allocated when a particle writes into
+  it, and loops visit only active blocks. Reading an inactive node gives zero. (Taichi docs, "Spatially Sparse Data
+  Structures".)
+- #insight It pays off when most of the domain is empty, as in 3D with air above a slope or a flume. It saves memory
+  as well as time.
+- #insight In 1D the grid is small next to the particles, and the update is a few operations per node. A test of
+  `if` per node costs about as much as a list of active nodes would save.
+- #proposed Dense grid with the `if` now. Keep kernels taking whole arrays, so blocks can replace them in 2D or 3D
+  without changing the methods.
+
+==== Code review: `update_grid` (2026-12-21)
+
+Written by the user, with `cycle` to skip fixed and nearly empty nodes after setting both outputs to zero. All 18
+tests pass with LFortran and gfortran.
+- The check is `mass < min_mass`, while the documentation says "at or below". Use `<=` so the two agree.
+- #insight The updated momentum is not stored: the grid is a scratch pad, rebuilt from the particles every step.
+
+=== Step 5: grid to particles, G2P (set 2026-12-21)
+
+#question *S5.1 (open):* one particle at $x_p = 0.25$ in a cell with $h = 1$, old velocity $v_p = 1.5$, $Delta t = 0.1$.
+After the grid update, node 1 has velocity 1 and acceleration 0, and node 2 has velocity 3 and acceleration 10.
++ New particle velocity with PIC: interpolate the new nodal velocities.
++ New particle velocity with FLIP: old velocity plus $Delta t$ times the interpolated acceleration.
++ New position, moving with the grid velocity at the particle.
++ Strain increment $Delta epsilon = Delta t sum_i (partial N_i) / (partial x) v_i$. With $E = 100$, what is the stress
+  increment?
+
+*Grid update in parallel? (answered 2026-12-21, correct):* P2G has many particles writing to the same node, so threads
+collide. In the grid update each node reads and writes only its own entries, so it is safe to run in parallel.
+
+=== Step 5 code: PIC, FLIP and the blend
+
+Templates in `src/mpm_g2p.f90`, tests in `test/test_g2p.f90` (7 tests).
+- `pic_velocity`: $v_p = sum_i N_i v_i$. Overwrites the velocity.
+- `flip_velocity`: $v_p arrow.l v_p + Delta t sum_i N_i a_i$. Keeps the particle's own velocity (`intent(inout)`).
+- `update_particle_velocity`: $(1 - alpha) v_"PIC" + alpha v_"FLIP"$, with `flip_fraction` $alpha$: 0 is PIC, 1 is FLIP.
+- Expected for S5.1: PIC 1.5, FLIP 1.75. The tests also check that PIC keeps the grid's momentum and that FLIP adds
+  exactly $Delta t$ times the grid's force.
+- Position, strain and stress are the next routine.
+
+*Which method remembers a fast particle? (answered 2026-12-21, correct):* FLIP, because it adds the grid's change to
+the particle's own velocity. PIC overwrites it with the grid velocity at the particle, interpolated from the nodes.
+- #insight Two more tests: old velocity 5 on the S5.1 grid (PIC 1.5, FLIP 5.25), and two particles moving apart at
+  $plus.minus 1$ in one cell with no force: PIC gives $plus.minus 0.25$, so the kinetic energy falls from 1 to
+  0.0625 in one step. FLIP keeps it. This is the energy loss of PIC, and why it is so stable.
+
+#question *Is PIC an average? (2026-12-21)* The user pointed out that it is, and was right; my "it isn't an average"
+was too narrow. One G2P step only interpolates two nodes, but the whole P2G and G2P round trip is a weighted average
+over the particles in the cells around:
+$ v_p^"new" = sum_q w_(p q) v_q, quad w_(p q) = sum_i (N_i (x_p) thin N_i (x_q) thin m_q) / m_i, quad sum_q w_(p q) = 1 $
+- In the energy test: the particle at 0.25 gets weights $0.625$ for itself and $0.375$ for the other, so
+  $0.625 dot 1 - 0.375 dot 1 = 0.25$.
+- #insight Averaging is why PIC loses energy: differences between neighbouring particles are smoothed away every step.
+
+==== Code review: PIC, FLIP and the blend (2026-12-21)
+
+Written by the user. All 27 tests pass with LFortran 0.71 (strict flags) and gfortran. The first PIC attempt was
+wrong (it passed the one-particle tests but failed the many-particle ones); the user fixed it without being shown
+the answer.
+- `vp = 0.0_wp` at the top of `pic_velocity` is not needed: every entry is set in the loop.
+- Naming: here `i` is the particle and `node_id` the cell, while P2G and the internal force use `p_i` and `i`. Pick one.
+
+*S5.1 parts 3 and 4, answered (2026-12-21):* stress increment $E thin Delta epsilon$, correct. The user skipped the
+arithmetic ($x = 0.4$, $Delta epsilon = 0.2$, $Delta sigma = 20$; these are in the tests).
+- #confusion Volume: proposed $V arrow.l V + Delta epsilon$. Units do not match: $Delta epsilon$ has none. Strain is a
+  _relative_ change, $Delta V \/ V = Delta epsilon$ in 1D, so $V arrow.l V (1 + Delta epsilon)$. Example: $V = 1$,
+  $Delta epsilon = 0.2$ gives $1.2$.
+- #insight In 3D the same idea uses the trace: $V arrow.l V (1 + Delta epsilon_(i i))$, or exactly $V = J V_0$ with
+  $J = det F$.
+
+=== Step 5 code: strain, moving and stress (split 2026-12-21)
+
+The user asked whether `update_particles` should also update the velocity, and asked to split the strain and stress.
+- The velocity stays in `update_particle_velocity`: PIC, FLIP and the blend are already there, and the strain and
+  position both use the grid velocity, not the particle's.
+- `update_strain` (strain increment, total strain, volume) and `move_particles` are in `src/mpm_g2p.f90`.
+  `update_stress_elastic(depsp, young, sigp)` is in `src/mpm_stress.f90`. It sees no grid, only the strain
+  increment, like `integrate_stress(model, sig, deps, ...)` in critical-soil-models, which will replace it.
+- #insight The split also fits the update schemes: USF updates the stress _before_ the grid update, USL after,
+  MUSL after a second P2G. Separate routines let the time loop call them in any order.
+- #insight Order still matters: call `update_strain` before `move_particles`, so the gradients are taken where the
+  particle was at the start of the step. The time loop is responsible for that now.
+
+==== Code review: strain, moving and stress (2026-12-21)
+
+Written by the user; all 35 tests pass with LFortran (strict) and gfortran. The particle loops now use `p_i` and
+`node_id` throughout G2P. Every piece of one MPM step now exists.
+
+#question *Is the strain computed at the nodes and mapped to the particles?* No: the nodes hold only velocities. The
+gradient of the velocity field is taken at the particle, $Delta epsilon_p = Delta t sum_i N'_i (x_p) v_i$. With linear
+functions it is constant in a cell (the user expected this), so each cell is a constant-strain element. Strain at a
+node is not even defined, since the slope jumps there. Strain smoothing does map to nodes and back, on purpose.
+
+=== Step 6: the time loop (next)
+- One USL step: `particles_to_grid`, `internal_force`, `update_grid`, `update_particle_velocity`, `update_strain`,
+  `update_stress_elastic`, `move_particles`.
+- Then the vibrating bar: fixed at $x = 0$, free at $x = L$ (Q2.2), small starting velocity, energy budget.
+
+*Q2.2 and the time step, answered (2026-12-21):*
+- Fixed end: set the grid velocity and acceleration to zero there (acceleration too, because FLIP uses it). It must
+  happen after the particles write to the grid. Correct; `update_grid` already does it through `is_fixed`.
+- #insight The starting conditions go on the _particles_, not the grid: the grid is rebuilt every step, so the
+  fixity is applied again every step, and every time a grid velocity is made from particles (the second P2G of MUSL,
+  the start-of-step velocity of USF). There is no stored grid displacement.
+- Free end: nothing to do, zero traction is a natural boundary condition. Correct.
+- Time step: the user knew the method and skipped the numbers: $c = 10$, $Delta t < h \/ c = 0.01$, $T = 4 L \/ c =
+  0.4$, so at least 40 steps per period. The example uses half the limit, 80 per period.
+
+=== Step 6 code: `example/vibrating_bar.f90`
+
+Setup, recording, CSV and plots are written; the loop body is left for the user. 10 cells, 2 particles per cell,
+$v_0 = 0.1$ in the first mode, 3 periods, `flip_fraction = 1`. It prints the largest relative change in total energy
+and plots the tip displacement against the exact solution.
+
+#question *Why is even FLIP dissipative for the total energy? (2026-12-21)*
+Tested on the bar (scratch copy with a USL loop, 3 periods). Change in total energy:
+#table(
+  columns: 4,
+  table.header([], [Time step], [Range], [End]),
+  [FLIP], [$0.5 h\/c$], [$-4.5$% to $+4.2$%], [$-1.1$%],
+  [FLIP], [$0.1 h\/c$], [$-1.0$% to $+0.9$%], [$-0.2$%],
+  [PIC], [$0.5 h\/c$], [down only], [$-67$%],
+  [PIC], [$0.1 h\/c$], [down only], [$-99.6$%],
+)
+- #insight Here FLIP is _not_ dissipative: its energy wobbles up and down and the wobble shrinks with the time step.
+  That is the time stepping. Euler–Cromer conserves a nearby "shadow" energy, so the measured one oscillates
+  without drifting.
+- #insight PIC loses more with the _smaller_ step: it averages every step, so more steps means more averaging.
+- FLIP can still lose energy in general: the strain and motion use the grid velocity, which is a projection of
+  the particle velocities, so particle-scale motion is invisible to the stress; the lumped mass matrix adds
+  dissipation (Fern et al. 2019, Ch. 4.2: a consistent mass matrix "is expected" to conserve energy); and the
+  cut-off at nearly empty nodes and cell crossing remove or add energy.
+
+*Correction (2026-12-21): over 100 periods FLIP does lose energy.* Asked by the user. Same scratch USL loop:
+#table(
+  columns: 4,
+  table.header([], [Time step], [Last period, mean], [Tip amplitude, last period (exact 0.00636)]),
+  [FLIP], [$0.5 h\/c$], [$-20$%], [0.00571],
+  [FLIP], [$0.1 h\/c$], [$-4.4$%], [0.00619],
+  [PIC], [both], [$-100$%], [0],
+)
+- #confusion The 3-period run showed only the wobble ($plus.minus 4$%), which hid a steady loss of about 0.2% per
+  period. "FLIP is not dissipative here" was wrong; short runs can hide drift.
+- #insight The loss scales with the time step (5 times smaller step, about 4.5 times less loss), so it is a
+  first-order error of the step, not the averaging of PIC. Exact symplectic schemes do not drift, but this one is
+  not exactly symplectic: the strain uses the grid velocity, and the shape functions change as particles move.
+
+==== Code review: the USL time loop (2026-12-21)
+
+Written by the user, in the right order: P2G, internal force, grid update, particle velocity, strain, stress, move.
+With FLIP for 3 periods it matches the scratch reference exactly (largest energy change 4.49%). The user's own run,
+PIC for 20 periods, loses 99.9% of the energy and the tip motion dies away, as expected.
+- The comment above the loop lists the MUSL steps; the code is USL. Fix the comment, or keep it for the MUSL step.
+
+*First working MPM code: a vibrating bar.* Next: add the second P2G to turn it into MUSL and compare.
+
+=== MUSL (added by Claude at the user's request, 2026-12-21)
+
+`example/vibrating_bar.f90` has `scheme = "usl"` or `"musl"`. The second P2G reuses the existing routines:
+`particles_to_grid` with the new velocities, then `update_grid` with zero force, which gives momentum over mass with
+fixed and empty nodes zeroed. The strain uses that velocity (`grid_vel_strain`); the move keeps `grid_vel`.
+
+Bar, $0.5 h\/c$, change in total energy (mean of the last period) and tip amplitude in the last period (exact 0.00636):
+#table(
+  columns: 4,
+  table.header([], [Periods], [Energy], [Tip amplitude]),
+  [USL, FLIP], [20], [$-4.2$%], [0.00622],
+  [MUSL, FLIP], [20], [$+0.2$%], [0.00636],
+  [MUSL, FLIP], [100], [$+0.2$% (wobble $-3.8$% to $+4.2$%, unchanged)], [],
+  [USL or MUSL, PIC], [20], [$-99.9$%], [0.00018],
+)
+- #insight MUSL with FLIP does not drift, even over 100 periods. So the steady loss seen before belongs to USL, and
+  the "time step" explanation was incomplete. Likely reason: in MUSL the strain comes from the same particle
+  velocities that carry the kinetic energy, so the energy given to the stress and taken from the motion agree.
+- PIC is the same in both: its particle velocity already is the grid velocity, so the second P2G changes little.
+
+#question *Are displacement conditions applied to the nodes, not the particles? (2026-12-21)* Yes: in standard MPM,
+fixed and prescribed velocities are set on the grid nodes, as `is_fixed` does, because the equations are solved
+there. It is exact only when the boundary lies on grid nodes (lines in 2D).
+- #insight If the boundary is not on the grid, or moves through it, as a penetrometer does, the usual options are:
+  move the grid with the body (the moving mesh in Anura3D, the moving patch of Alsardi et al.); a contact algorithm
+  between two bodies on the grid; or weak conditions at the particles or boundary points (penalty, Nitsche).

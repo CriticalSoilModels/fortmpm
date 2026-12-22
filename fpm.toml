@@ -1,0 +1,39 @@
+name = "fortmpm"
+version = "0.1.0"
+description = "Material point method for geomechanics"
+license = "BSD-3-Clause"
+author = "Jonathan Moore"
+maintainer = "jonathanm@vt.edu"
+copyright = "Copyright 2026, Jonathan Moore"
+
+[build]
+auto-executables = true
+auto-examples = true      # model scripts: every program in example/ is found automatically
+auto-tests = true
+module-naming = false
+
+[install]
+library = true
+
+[fortran]
+implicit-typing = false
+implicit-external = false
+source-form = "free"
+
+# The default compiler is LFortran. Activate its conda environment first; that sets FPM_FC.
+#   conda activate fpm
+#   fpm test     (the environment sets FPM_FFLAGS="--std=f23 --strict-array-bounds-checking")
+#   fpm run --example NAME --profile release   (for speed)
+# Second opinion with gfortran, which needs the debug profile to check bounds:
+#   FPM_FC=gfortran FPM_FFLAGS= fpm test --profile debug
+
+[dependencies]
+# Plotting. A normal dependency, so that model scripts get it along with fortMPM.
+# Pinned to a commit: it is version 0.1.0 and its API may change.
+fplotlib = { git = "https://github.com/fortran-lang/fplotlib", rev = "a4a6d6bc1415fd110215155b85c75bf54b32873d" }
+
+# Soil models. Uncomment at the soil column step; the 1D elastic bar does not need them.
+# critical-soil-models = { path = "../critical-soil-models" }
+
+[dev-dependencies]
+test-drive = { git = "https://github.com/fortran-lang/test-drive", tag = "v0.6.1" }

@@ -1,0 +1,141 @@
+#import "template.typ": *
+
+= Design decisions <ch-design>
+
+#callout("Copied from the GeoMPM.jl notes on 2026-12-19", orange)[
+  fortMPM is written in Fortran. Entries below that name Julia types or packages are kept for
+  their reasoning and have not been revised yet. Decisions made for fortMPM come first.
+]
+
+== fortMPM decisions
+
+- #decided The code is written in Fortran, in `~/Documents/CriticalSoilModels/fortMPM`, built with `fpm`.
+- #proposed `ttb` (TensorToolBox) is not used. Tensors are plain arrays.
+- #proposed `csm-tensors` is kept, since `critical-soil-models` depends on it and it has no
+  derived types. Neither library is needed for the 1D elastic bar.
+- #decided (2026-12-19) All processing is in Fortran. To run a model, the user writes a Fortran
+  program that sets up and runs it, then plots the results in Fortran.
+- #decided Plotting uses `fplotlib`, pinned to a commit because it is version 0.1.0.
+- #proposed `test-drive` is used for tests. `critical-soil-models` is added at the soil column step.
+- #proposed Model scripts live in `example/`, one program per file, and write to `output/`, which
+  git ignores.
+- #decided (2026-12-19) LFortran is the default compiler, for its stricter checks. It needs
+  `conda activate fpm` (originally a separate `lfortran` environment). By default it checks array bounds, rejects undeclared variables, and
+  does not allocate an array automatically on assignment, so arrays are allocated explicitly.
+  LFortran calls itself alpha, so `gfortran` is kept as a second opinion.
+- #decided (2026-12-21) One conda environment, `fpm`, holds LFortran 0.71 and gfortran 15. It sets
+  `FPM_FFLAGS="--std=f23 --strict-array-bounds-checking"`: standard Fortran only, and arrays passed to a
+  routine must be exactly the expected size. `-g` is left out because it breaks fpm's link step with LFortran.
+  gfortran: `FPM_FC=gfortran FPM_FFLAGS= fpm test --profile debug`.
+- #insight `gfortran` does _not_ check array bounds in a plain `fpm build`; it needs
+  `--profile debug`.
+- #decided (2026-12-19) Code is all lower case, since Fortran ignores case. This differs from
+  `critical-soil-models`, which uses upper case for constants and for symbols such as `G`.
+- #proposed Particle data is stored as plain arrays, such as `x(:,:)` with shape `(dim, np)` and
+  `sig(:,:)` with shape `(6, np)`.
+- #proposed The working precision is a kind parameter `wp` everywhere.
+- #decided (2026-12-19) Names follow `fortfem` where it fits, adapted to this code:
+  `<kind>_shape_functions` for the routines (`linear_shape_functions`), `shp` for the shape functions
+  and `dshp_by_dx` for the gradients. They are not called `N` in the code, to avoid confusion with
+  `nn`, the number of nodes; the notes still write $N$ in equations. The kind is spelled out instead of using `p1`, because `p` means
+  particle in MPM.
+- #decided Other variable names will follow `critical-soil-models/CONVENTIONS.md`: `sig`, `eps`,
+  `deps` and so on.
+- #decided Partial derivatives are written `dshp_by_dx`, following the `_by_` rule in that file, rather
+  than fortfem's `dN_dxi` style.
+- #proposed The simple, readable 1D version is kept as the reference that every optimized version
+  is checked against.
+
+Each decision is tagged #decided or #proposed. A proposed decision is the current
+recommendation and becomes decided once it is agreed or implemented.
+
+== Language and scope
+
+- #decided (2026-12-19) The 1D code is written in Fortran, in `~/Documents/CriticalSoilModels/fortMPM`. This
+  supersedes the Julia decision below for the 1D code; the Julia-specific proposals in this
+  chapter have not been revised yet.
+- #decided (superseded for the 1D code) GeoMPM is written in Julia. `critical-soil-models` stays in Fortran for now; its
+  models are ported to Julia when GeoMPM needs them, and the Fortran code (run through
+  `element-driver`) is the reference the ports are checked against.
+- #decided Automatic differentiation is not needed for the first milestones. Work starts on
+  basis functions, integration schemes and parallelization, tested with a linear
+  infinitesimal-strain or simple finite-strain elastic model.
+- #proposed Code is kept AD-ready from the start at no extra cost: the number type is a type
+  parameter `T` (never hardcoded `Float64`), there is no global mutable state, and the
+  constitutive update is a pure function. Enzyme.jl is the intended AD tool, since Zygote
+  cannot differentiate the in-place array updates MPM relies on.
+
+== Data layout
+
+- #proposed Particles are stored as a struct of arrays (one array per field: `x`, `v`, `m`,
+  `V`, `F`, `σ`, state), via StructArrays.jl or a plain struct of vectors. This matches the
+  `*_params_t` / `*_state_t` split in `critical-soil-models` and is the layout GPUs and SIMD
+  need.
+- #proposed The spatial dimension `D` is a type parameter. Small vectors and tensors are
+  `SVector{D,T}` / `SMatrix{D,D,T}`, so one code path covers 1D, 2D and 3D with no
+  per-particle allocation.
+
+== Background grid
+
+- #proposed A uniform structured Cartesian grid. A particle's cell is found by arithmetic,
+  $i = floor((x - x_0) \/ h)$, so no connectivity search is needed.
+
+== Basis functions
+
+- #proposed Basis functions are types selected by dispatch, added in the order linear,
+  uGIMP / cpGIMP, quadratic and cubic B-spline, then CPDI if needed.
+- #proposed The interface is `shape(basis, xp, grid)`, returning a fixed-size stencil of node
+  indices with their $N$ and $nabla N$. The stencil size is known from the basis type, so the
+  result is static and allocation-free.
+
+== Particle–grid transfers and time integration
+
+- #proposed Transfer schemes are swappable types: PIC, FLIP, a PIC/FLIP blend, then APIC and
+  optionally MLS-MPM.
+- #proposed Explicit time integration first, with the update order (USF, USL, MUSL) as an
+  option and a CFL-limited time step. Implicit integration waits until consistent tangents are
+  available, which is where AD returns.
+
+== Kinematics and constitutive interface
+
+- #proposed The deformation gradient $bold(F)$ is always tracked. Small strain is a model
+  that reads the symmetric part of the velocity gradient; finite-strain models use
+  $bold(F)$ directly, updated as $bold(F)_(n+1) = (bold(I) + Delta t nabla bold(v)) bold(F)_n$.
+- #proposed The constitutive update is a pure function,
+  `σ, state = update(model, state, F_or_Δε, Δt)`, with the same parameters/state split as
+  `critical-soil-models`.
+- #proposed First models: small-strain linear elastic, then Neo-Hookean or Hencky. Objective
+  stress rates (e.g. Jaumann) come later for rate-form plasticity.
+
+== Parallelism
+
+- #proposed Every step is written as a kernel over one particle or one node, with no
+  allocation inside.
+- #proposed Particle-to-grid (P2G) accumulation, where many particles add to the same node, is
+  a swappable strategy: atomics (standard on GPU), colouring / blocking (deterministic), or
+  per-thread grid copies that are summed (simple on CPU).
+- #proposed Start serial, then add threads. Moving to KernelAbstractions or CUDA later should
+  mean changing the backend that runs the kernels, not rewriting them.
+
+== Verification
+
+- #proposed Verification is part of the test suite from the start: the 1D vibrating bar
+  (analytic solution), manufactured solutions, patch tests, energy conservation, and
+  grid-crossing error tests for comparing basis functions.
+
+== Input and output
+
+- #proposed Output: WriteVTK.jl for ParaView and HDF5 for checkpoints.
+- #proposed Input: JSON, matching the decision for `critical-soil-models`.
+
+== Multiphase
+
+- #proposed Particle and grid fields are kept extensible (a material / phase ID and optional
+  field groups) so the single-point and double-point two-phase formulations can be added
+  without a redesign.
+
+== First milestone
+
+- #proposed A 1D explicit MPM with linear basis functions, USL update order, FLIP/PIC
+  transfers and a linear elastic model, validated against the vibrating-bar solution. Then
+  2D, then GIMP and B-splines with grid-crossing tests.
