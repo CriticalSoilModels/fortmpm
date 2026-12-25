@@ -27,7 +27,7 @@ contains
       integer :: i, node_id
       ! v_p = sum_i N_i v_i.
 
-      do i = 1, size(xp)
+      do concurrent (i = 1:size(xp)) local(node_id, shp, dshp_by_dx)
          call linear_shape_functions(xp(i), x0, h, nn, node_id, shp, dshp_by_dx)
          
          vp(i) = shp(1) * grid_vel(node_id) + shp(2) * grid_vel(node_id + 1)
@@ -50,7 +50,7 @@ contains
       real(wp) :: shp(2), dshp_by_dx(2)
       integer :: i, node_id
 
-      do i = 1, size(xp)
+      do concurrent (i = 1:size(xp)) local(node_id, shp, dshp_by_dx)
          call linear_shape_functions(xp(i), x0, h, nn, node_id, shp, dshp_by_dx)
 
          vp(i) = vp(i) + dt * ( shp(1) * grid_acc(node_id) + shp(2) * grid_acc(node_id + 1) )
@@ -103,7 +103,7 @@ contains
       real(wp) :: shp(2), dshp_by_dx(2)    
       integer :: p_i, node_id
 
-      do p_i = 1, size(xp)
+      do concurrent (p_i = 1:size(xp)) local(node_id, shp, dshp_by_dx)
          call linear_shape_functions(xp(p_i), x0, h, nn, node_id, shp, dshp_by_dx)
 
          depsp(p_i) = dt * ( dshp_by_dx(1) * grid_vel(node_id) + dshp_by_dx(2) * grid_vel(node_id + 1) )
@@ -128,7 +128,7 @@ contains
       real(wp) :: shp(2), dshp_by_dx(2)
       integer :: p_i, node_id
 
-      do p_i = 1, size(xp)
+      do concurrent (p_i = 1:size(xp)) local(node_id, shp, dshp_by_dx)
          call linear_shape_functions(xp(p_i), x0, h, nn, node_id, shp, dshp_by_dx)
 
          xp(p_i) = xp(p_i) + dt * (shp(1) * grid_vel(node_id) + shp(2) * grid_vel(node_id + 1) )

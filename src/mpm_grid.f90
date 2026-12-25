@@ -27,7 +27,8 @@ contains
       grid_acc = 0.0_wp
       grid_vel = 0.0_wp
 
-      do n_i = 1, size(grid_mass)
+      ! Each node only touches its own entries, so the iterations are independent
+      do concurrent (n_i = 1:size(grid_mass)) local(mass, mom)
          
          mass = grid_mass(n_i)
    
