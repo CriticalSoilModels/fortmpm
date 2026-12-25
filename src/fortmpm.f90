@@ -8,6 +8,7 @@ module fortmpm
    use mod_mpm_g2p, only: pic_velocity, flip_velocity, update_particle_velocity, &
       update_strain, move_particles
    use mod_mpm_stress, only: update_stress_elastic
+   use mod_mpm_model_1d, only: grid_1d, particles_1d, create_grid, create_particles, step_motion
    implicit none
    private
    public :: wp
@@ -17,4 +18,5 @@ module fortmpm
    public :: update_grid
    public :: pic_velocity, flip_velocity, update_particle_velocity, update_strain, move_particles
    public :: update_stress_elastic
+   public :: grid_1d, particles_1d, create_grid, create_particles, step_motion
 end module fortmpm

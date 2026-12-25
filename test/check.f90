@@ -8,18 +8,20 @@ program check
    use test_grid, only: collect_grid
    use test_g2p, only: collect_g2p
    use test_particles, only: collect_particles
+   use test_model_1d, only: collect_model_1d
    implicit none
    type(testsuite_type), allocatable :: suites(:)
    integer :: stat, is
 
    stat = 0
-   allocate(suites(6))
+   allocate(suites(7))
    suites(1) = new_testsuite("shape", collect_shape)
    suites(2) = new_testsuite("transfer", collect_transfer)
    suites(3) = new_testsuite("force", collect_force)
    suites(4) = new_testsuite("grid", collect_grid)
    suites(5) = new_testsuite("g2p", collect_g2p)
    suites(6) = new_testsuite("particles", collect_particles)
+   suites(7) = new_testsuite("model_1d", collect_model_1d)
 
    do is = 1, size(suites)
       write(error_unit, '("# Testing: ", a)') suites(is)%name
