@@ -134,15 +134,15 @@ contains
 
    subroutine write_csv()
       integer :: u, k
-      call execute_command_line("mkdir -p output")
-      open(newunit=u, file="output/vibrating_bar.csv", status="replace", action="write")
+      call execute_command_line("mkdir -p output/vibrating_bar")
+      open(newunit=u, file="output/vibrating_bar/vibrating_bar.csv", status="replace", action="write")
       write(u, '(a)') "time,tip_disp,tip_exact,kinetic,strain_energy,total"
       do k = 0, n_steps
          write(u, '(5(es16.8, ","), es16.8)') time(k), tip_disp(k), tip_exact(k), kinetic(k), strain_energy(k), &
             kinetic(k) + strain_energy(k)
       end do
       close(u)
-      print '(a)', "Wrote output/vibrating_bar.csv"
+      print '(a)', "Wrote output/vibrating_bar/vibrating_bar.csv"
    end subroutine write_csv
 
    subroutine make_plots()
@@ -154,7 +154,7 @@ contains
       call title("Vibrating bar, first mode")
       call legend()
       call grid(.true.)
-      call savefig("output/vibrating_bar_tip.png")
+      call savefig("output/vibrating_bar/vibrating_bar_tip.png")
 
       call figure()
       call plot(time, kinetic, "r-", label="kinetic")
@@ -165,8 +165,8 @@ contains
       call title("Energy budget")
       call legend()
       call grid(.true.)
-      call savefig("output/vibrating_bar_energy.png")
-      print '(a)', "Wrote output/vibrating_bar_tip.png and output/vibrating_bar_energy.png"
+      call savefig("output/vibrating_bar/vibrating_bar_energy.png")
+      print '(a)', "Wrote output/vibrating_bar/vibrating_bar_tip.png and output/vibrating_bar/vibrating_bar_energy.png"
    end subroutine make_plots
 
 end program vibrating_bar

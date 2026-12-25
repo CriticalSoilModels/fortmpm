@@ -15,7 +15,7 @@ program demo
    call ylabel("$\sin(x)$")
    call title("fplotlib works")
    call grid(.true.)
-   call execute_command_line("mkdir -p output")
-   call savefig("output/demo.png")
-   print *, "Wrote output/demo.png"
+   call execute_command_line("mkdir -p output/demo")
+   call savefig("output/demo/demo.png")
+   print *, "Wrote output/demo/demo.png"
 end program demo

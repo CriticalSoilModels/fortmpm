@@ -17,7 +17,8 @@ Needs [fpm](https://fpm.fortran-lang.org). LFortran is the main compiler, gfortr
 
 ```sh
 fpm test
-fpm run --example vibrating_bar      # writes output/vibrating_bar.csv and plots
+fpm run --example vibrating_bar      # writes a CSV and plots to output/vibrating_bar/
+fpm run --example free_fall          # writes a CSV and an animation to output/free_fall/
 FPM_FC=gfortran fpm test --profile debug
 ```
 
