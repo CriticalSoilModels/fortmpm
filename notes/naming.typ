@@ -48,7 +48,7 @@ The rules for constants, types and particle stress and strain are not applied in
   columns: (1.4fr, 3.6fr),
   table.header([*Name*], [*Meaning*]),
   [`x0`, `h`], [Position of node 1, node spacing],
-  [`basis`], [Which shape functions to use],
+  [`basis`], [Which shape functions to use, `linear` or `quadratic`. Always the argument after `nn`],
   [`shp`, `dshp_by_dx`], [Shape functions $N$ and their gradients],
   [`r`], [Distance from the middle node to the particle, divided by `h`],
   [`grid_mass`, `grid_mom`], [Nodal mass and momentum],

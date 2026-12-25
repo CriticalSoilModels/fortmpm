@@ -974,3 +974,14 @@ $ N_i = 1/2 (1/2 - r)^2, quad N_(i+1) = 3/4 - r^2, quad N_(i+2) = 1/2 (1/2 + r)^
 Written by the user with array slices instead of a loop, `grid_mass(n_id:n_id_right)` with `shp(1:n_shp)`.
 - *Review.* The momentum line first missed the factor `vp(p_i)`; ten tests caught it. Fixed, all 50 pass.
 - Next: the other six kernels, then the walls.
+
+*Exercise S8.5 (done 2026-12-25):* the force and G2P kernels, converted by the user with slices, `sum`, and the new variables in the `local(...)` lists. Correct at the first review.
+- `basis` comes straight after `nn` in every routine, `shape_functions` included, and is a required input of `create_grid`.
+- All 60 tests pass with LFortran and gfortran. Ten are new: quadratic versions of the forces, G2P and `step_motion`.
+- Until the walls are treated, `step_motion` stops if a quadratic particle is within half a cell of either end of the grid.
+- Next: ghost nodes. Then the large bar again, and score the prediction of S8.1.
+
+#question *S8.6: with a ghost node outside a fixed wall and $v_1 = 0$, what must $v_"ghost"$ be so that the wall stays still?*
+
+*Answer given, correct:* $v_"ghost" = -v_2$. The material on the other side of the wall pushes or pulls in the opposite direction.
+- *Review.* It is a mirror image: the material beyond the wall always moves opposite to the material inside, so the wall between them stays still. Then $v_"wall" = 1/8 (-v_2) + 3/4 dot 0 + 1/8 v_2 = 0$.
