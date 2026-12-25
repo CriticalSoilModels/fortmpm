@@ -1,7 +1,7 @@
 ! The module users import: use fortmpm, only: ...
 module fortmpm
    use mod_mpm_kinds, only: wp
-   use mod_mpm_shape, only: linear_shape_functions, is_inside
+   use mod_mpm_shape, only: linear_shape_functions, quadratic_shape_functions, is_inside
    use mod_mpm_transfer, only: particles_to_grid
    use mod_mpm_force, only: internal_force, external_force
    use mod_mpm_grid, only: update_grid
@@ -12,7 +12,7 @@ module fortmpm
    implicit none
    private
    public :: wp
-   public :: linear_shape_functions, is_inside
+   public :: linear_shape_functions, quadratic_shape_functions, is_inside
    public :: particles_to_grid
    public :: internal_force, external_force
    public :: update_grid
