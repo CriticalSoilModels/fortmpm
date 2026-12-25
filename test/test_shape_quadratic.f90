@@ -139,7 +139,7 @@ contains
       real(wp) :: shp(max_shp), dshp_by_dx(max_shp)
       integer  :: n_shp, i
 
-      call shape_functions(basis, 2.25_wp, 0.0_wp, 1.0_wp, 6, n_shp, i, shp, dshp_by_dx)
+      call shape_functions(2.25_wp, 0.0_wp, 1.0_wp, 6, basis, n_shp, i, shp, dshp_by_dx)
 
       write(error_unit, '(a, i4, a, i4)') "         n_shp got", n_shp, ", expected", n_exact
       write(error_unit, '(a, i4, a, i4)') "         i     got", i, ", expected", i_exact

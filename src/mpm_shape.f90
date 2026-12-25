@@ -74,20 +74,20 @@ contains
 
    end subroutine quadratic_shape_functions
 
-   pure subroutine shape_functions(basis, xp, x0, h, nn, n_shp, n_id, shp, dshp_by_dx)
+   pure subroutine shape_functions(xp, x0, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
       !! Shape functions and gradients at one point, for the chosen basis.
       !! Only shp(1:n_shp) and dshp_by_dx(1:n_shp) are used. Entry a belongs to node n_id + a - 1.
-      integer,  intent(in)  :: basis                !! linear or quadratic
       real(wp), intent(in)  :: xp                   !! position of the point
       real(wp), intent(in)  :: x0                   !! position of node 1
       real(wp), intent(in)  :: h                    !! node spacing
       integer,  intent(in)  :: nn                   !! number of nodes
+      integer,  intent(in)  :: basis                !! linear or quadratic
       integer,  intent(out) :: n_shp                !! number of nodes the point feels
       integer,  intent(out) :: n_id                 !! first (left) of those nodes
       real(wp), intent(out) :: shp(max_shp)         !! shape functions
       real(wp), intent(out) :: dshp_by_dx(max_shp)  !! their gradients with respect to x
 
-      ! Zero the shape functions and there derivatives so they aren't full of garbage if all the values aren't used
+      ! Zero the shape functions and their derivatives so they aren't full of garbage if all the values aren't used
       shp = 0.0_wp
       dshp_by_dx = 0.0_wp
 

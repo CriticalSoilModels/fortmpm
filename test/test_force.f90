@@ -2,7 +2,7 @@
 module test_force
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, internal_force, external_force
+   use fortmpm, only: wp, linear, quadratic, internal_force, external_force
    implicit none
    private
    public :: collect_force
@@ -14,14 +14,16 @@ contains
    subroutine collect_force(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(6))
+      allocate(testsuite(8))
       testsuite = [ &
          new_unittest("internal force, one particle (S3.1)", test_one_particle), &
          new_unittest("internal force, particle moved to 0.75", test_moved), &
          new_unittest("internal force, smaller cells", test_small_cells), &
          new_unittest("internal forces sum to zero", test_sum_zero), &
          new_unittest("external force, one particle", test_external_one), &
-         new_unittest("external force keeps the total", test_external_total)]
+         new_unittest("external force keeps the total", test_external_total), &
+         new_unittest("internal force, quadratic, one particle", test_internal_quadratic), &
+         new_unittest("external force, quadratic, one particle", test_external_quadratic)]
    end subroutine collect_force
 
    subroutine test_one_particle(error)
@@ -53,7 +55,7 @@ contains
 
       nn = size(f_exact)
       grid_f_int = 99.0_wp   ! leftovers from a previous step, which must be cleared
-      call internal_force(xp, volp, sigp, 0.0_wp, h, nn, grid_f_int)
+      call internal_force(xp, volp, sigp, 0.0_wp, h, nn, linear, grid_f_int)
 
       do p = 1, size(xp)
          write(error_unit, '(a, i0, a, f7.4, a, f7.4, a, f9.4, a, f7.4)') &
@@ -81,7 +83,7 @@ contains
       xp = x0 + xp*h*(nn - 1)
       sigp = 2*sigp - 1   ! tension and compression
 
-      call internal_force(xp, volp, sigp, x0, h, nn, grid_f_int)
+      call internal_force(xp, volp, sigp, x0, h, nn, linear, grid_f_int)
 
       write(error_unit, '(a, i0, a, i0, a)') "       ", np, " random particles, ", nn, " nodes"
       write(error_unit, '(a, f12.6)')  "       largest nodal force  ", maxval(abs(grid_f_int))
@@ -101,7 +103,7 @@ contains
       integer  :: j
 
       grid_f_ext = 99.0_wp   ! leftovers from a previous step, which must be cleared
-      call external_force([0.6_wp], [10.0_wp], 0.0_wp, 0.5_wp, 4, grid_f_ext)
+      call external_force([0.6_wp], [10.0_wp], 0.0_wp, 0.5_wp, 4, linear, grid_f_ext)
 
       write(error_unit, '(a)') "       particle at 0.6, force 10, h = 0.5"
       write(error_unit, '(a)') "                 force: got  expected"
@@ -121,10 +123,41 @@ contains
       call random_number(fp)
       xp = x0 + xp*h*(nn - 1)
 
-      call external_force(xp, fp, x0, h, nn, grid_f_ext)
+      call external_force(xp, fp, x0, h, nn, linear, grid_f_ext)
 
       write(error_unit, '(a, 2f12.6)') "       total force on the particles, on the nodes", sum(fp), sum(grid_f_ext)
       call check(error, abs(sum(grid_f_ext) - sum(fp)) < tol*sum(fp), "the total force changed")
    end subroutine test_external_total
+
+   ! The particle at xp = 2.25 worked out by hand, x0 = 0, h = 1: shape functions 1/32, 22/32 and 9/32 and
+   ! gradients -1/4, -1/2 and 3/4 at nodes 2, 3 and 4
+
+   subroutine test_internal_quadratic(error)
+      !! Volume 2 and stress 10, so each nodal force is -20 times the gradient.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: f_exact(5) = [0.0_wp, 5.0_wp, 10.0_wp, -15.0_wp, 0.0_wp]
+      real(wp) :: grid_f_int(5)
+
+      grid_f_int = 99.0_wp
+      call internal_force([2.25_wp], [2.0_wp], [10.0_wp], 0.0_wp, 1.0_wp, 5, quadratic, grid_f_int)
+
+      write(error_unit, '(a, 5f10.4)') "       got     ", grid_f_int
+      write(error_unit, '(a, 5f10.4)') "       expected", f_exact
+      call check(error, all(abs(grid_f_int - f_exact) < tol), "wrong nodal internal force")
+   end subroutine test_internal_quadratic
+
+   subroutine test_external_quadratic(error)
+      !! Force 32, so the nodes get 1, 22 and 9.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: f_exact(5) = [0.0_wp, 1.0_wp, 22.0_wp, 9.0_wp, 0.0_wp]
+      real(wp) :: grid_f_ext(5)
+
+      grid_f_ext = 99.0_wp
+      call external_force([2.25_wp], [32.0_wp], 0.0_wp, 1.0_wp, 5, quadratic, grid_f_ext)
+
+      write(error_unit, '(a, 5f10.4)') "       got     ", grid_f_ext
+      write(error_unit, '(a, 5f10.4)') "       expected", f_exact
+      call check(error, all(abs(grid_f_ext - f_exact) < tol), "wrong nodal external force")
+   end subroutine test_external_quadratic
 
 end module test_force

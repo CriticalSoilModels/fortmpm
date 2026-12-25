@@ -4,7 +4,7 @@
 ! know about them.
 module mod_mpm_model_1d
    use mod_mpm_kinds, only: wp
-   use mod_mpm_shape, only: is_inside, linear
+   use mod_mpm_shape, only: is_inside, quadratic
    use mod_mpm_transfer, only: particles_to_grid
    use mod_mpm_force, only: internal_force, external_force
    use mod_mpm_grid, only: update_grid
@@ -19,7 +19,7 @@ module mod_mpm_model_1d
       real(wp) :: x0                         !! position of node 1
       real(wp) :: h                          !! node spacing
       integer  :: nn                         !! number of nodes
-      integer  :: basis = linear             !! shape functions; only linear works until every kernel is converted
+      integer  :: basis                      !! shape functions: linear or quadratic
       real(wp) :: min_mass = 1.0e-10_wp      !! nodes at or below this mass count as empty
       logical,  allocatable :: is_fixed(:)   !! true where the node is held still
       real(wp), allocatable :: mass(:)       !! nodal mass
@@ -44,16 +44,18 @@ module mod_mpm_model_1d
 
 contains
 
-   pure subroutine create_grid(grid, x0, h, n_cells)
+   pure subroutine create_grid(grid, x0, h, n_cells, basis)
       !! Uniform grid of n_cells cells starting at x0, with every node free and every field zero.
       type(grid_1d), intent(out) :: grid
       real(wp), intent(in) :: x0       !! position of node 1
       real(wp), intent(in) :: h        !! node spacing
       integer,  intent(in) :: n_cells  !! number of cells, one less than the number of nodes
+      integer,  intent(in) :: basis    !! shape functions: linear or quadratic
 
       grid%x0 = x0
       grid%h  = h
       grid%nn = n_cells + 1
+      grid%basis = basis
 
       allocate(grid%is_fixed(grid%nn), source = .false.)
       allocate(grid%mass(grid%nn), source = 0.0_wp)
@@ -111,19 +113,27 @@ contains
       real(wp) :: vel_strain(grid%nn)                   ! grid velocity used for the strain
       real(wp) :: f_ext(grid%nn)                        ! nodal external force
       real(wp) :: zero_f(grid%nn), acc_unused(grid%nn)  ! for the second P2G of MUSL
-      integer  :: p_i
+      integer  :: p_i, n_id
+
+      ! Until the walls are treated, a quadratic particle needs all three of its nodes on the grid
+      if (grid%basis == quadratic) then
+         do p_i = 1, particles%np
+            n_id = nint((particles%x(p_i) - grid%x0)/grid%h)
+            if (n_id < 1 .or. n_id + 2 > grid%nn) error stop "quadratic: a particle is within half a cell of a wall"
+         end do
+      end if
 
       call particles_to_grid(particles%x, particles%m, particles%v, grid%x0, grid%h, grid%nn, grid%basis, &
                              grid%mass, grid%mom)
 
-      call internal_force(particles%x, particles%vol, particles%sig, grid%x0, grid%h, grid%nn, grid%f)
-      call external_force(particles%x, particles%f_ext, grid%x0, grid%h, grid%nn, f_ext)
+      call internal_force(particles%x, particles%vol, particles%sig, grid%x0, grid%h, grid%nn, grid%basis, grid%f)
+      call external_force(particles%x, particles%f_ext, grid%x0, grid%h, grid%nn, grid%basis, f_ext)
       grid%f = grid%f + f_ext
 
       call update_grid(grid%mass, grid%mom, grid%f, dt, grid%is_fixed, grid%min_mass, grid%acc, grid%vel)
 
-      call update_particle_velocity(particles%x, grid%x0, grid%h, grid%nn, grid%vel, grid%acc, dt, &
-                                    flip_fraction, particles%v)
+      call update_particle_velocity(particles%x, grid%x0, grid%h, grid%nn, grid%basis, grid%vel, &
+                                    grid%acc, dt, flip_fraction, particles%v)
 
       select case (scheme)
       case ("usl")
@@ -139,10 +149,10 @@ contains
       end select
 
       ! Strain before move, so the gradients are at the old positions
-      call update_strain(particles%x, grid%x0, grid%h, grid%nn, vel_strain, dt, &
+      call update_strain(particles%x, grid%x0, grid%h, grid%nn, grid%basis, vel_strain, dt, &
                          particles%deps, particles%eps, particles%vol)
 
-      call move_particles(grid%x0, grid%h, grid%nn, grid%vel, dt, particles%x)
+      call move_particles(grid%x0, grid%h, grid%nn, grid%basis, grid%vel, dt, particles%x)
 
       do p_i = 1, particles%np
          if (.not. is_inside(particles%x(p_i), grid%x0, grid%h, grid%nn)) error stop "a particle left the grid"

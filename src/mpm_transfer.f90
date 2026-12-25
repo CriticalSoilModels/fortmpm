@@ -31,7 +31,7 @@ contains
 
       do p_i = 1, size(mp)
       
-         call shape_functions(basis, xp(p_i), x0, h, nn, n_shp, n_id, shp, dshp_by_dx)
+         call shape_functions(xp(p_i), x0, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
 
          n_id_right = n_id + n_shp - 1
          

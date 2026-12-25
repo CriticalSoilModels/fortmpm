@@ -6,7 +6,7 @@
 !
 ! The exact solution is for small strain. The largest strain is v0/c, so it is still close at v0 = 0.5 (5%).
 program large_bar
-   use fortmpm, only: wp, grid_1d, particles_1d, create_grid, create_particles, step_motion, update_stress_elastic
+   use fortmpm, only: wp, linear, grid_1d, particles_1d, create_grid, create_particles, step_motion, update_stress_elastic
    use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure, &
                        clf, axes, subplot2grid, subplots_adjust, vlines, add_rectangle, xlim, ylim, yticks, &
                        add_frame, save_animation
@@ -49,7 +49,7 @@ program large_bar
    dt      = cfl*h/c
    n_steps = nint(n_periods*(2*pi/omega)/dt)
 
-   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar+n_cells_extra)
+   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar+n_cells_extra, basis=linear)
    grid%is_fixed(1) = .true.
 
    call create_particles(bar, x_left=0.0_wp, length=bar_length, np=n_cells_bar*ppc, rho=rho)

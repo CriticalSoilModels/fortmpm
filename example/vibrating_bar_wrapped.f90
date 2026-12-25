@@ -7,7 +7,7 @@
 !   u(x, t) = (v0 / omega) sin(pi x / (2 L)) sin(omega t)
 ! The total energy, kinetic plus strain, should stay at its starting value.
 program vibrating_bar_wrapped
-   use fortmpm, only: wp, grid_1d, particles_1d, create_grid, create_particles, step_motion, update_stress_elastic
+   use fortmpm, only: wp, linear, grid_1d, particles_1d, create_grid, create_particles, step_motion, update_stress_elastic
    use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure
    implicit none
 
@@ -43,7 +43,7 @@ program vibrating_bar_wrapped
    n_steps = nint(n_periods*period/dt)
 
    ! One extra cell past the free end, so the bar can stretch without leaving the grid
-   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar + 1)
+   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar + 1, basis=linear)
    grid%is_fixed(1) = .true.                         ! node 1 is at x = 0, on the wall
 
    call create_particles(bar, x_left=0.0_wp, length=bar_length, np=n_cells_bar*ppc, rho=rho)

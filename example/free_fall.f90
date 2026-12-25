@@ -6,7 +6,7 @@
 ! The move uses the velocity at the end of the step, so after n steps, with t = n dt, the MPM block has fallen
 ! g t (t + dt) / 2: too far by g t dt / 2, which halves when dt is halved.
 program free_fall
-   use fortmpm, only: wp, grid_1d, particles_1d, create_grid, create_particles, step_motion, update_stress_elastic
+   use fortmpm, only: wp, linear, grid_1d, particles_1d, create_grid, create_particles, step_motion, update_stress_elastic
    use fplotlib, only: figure, clf, subplot, subplots_adjust, plot, add_rectangle, hlines, xlabel, ylabel, title, &
                        xlim, ylim, xticks, plot_grid => grid, legend, savefig, add_frame, save_animation
    implicit none
@@ -48,7 +48,7 @@ program free_fall
    t_end   = sqrt(2*fall/g)
    n_steps = nint(t_end/dt)
 
-   call create_grid(grid, x0=0.0_wp, h=h, n_cells=nint(grid_top/h))
+   call create_grid(grid, x0=0.0_wp, h=h, n_cells=nint(grid_top/h), basis=linear)
    call create_particles(block, x_left=start_gap, length=block_length, np=np, rho=rho)
    block%f_ext = -block%m*g
 

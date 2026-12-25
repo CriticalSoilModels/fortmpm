@@ -84,11 +84,11 @@ program vibrating_bar
       call particles_to_grid(xp, mp, vp, x0, h, nn, linear, grid_mass, grid_mom)
 
       ! Writing internal force to grid_f since there is no external forcing
-      call internal_force(xp, volp, sigp, x0, h, nn, grid_f)
+      call internal_force(xp, volp, sigp, x0, h, nn, linear, grid_f)
 
       call update_grid(grid_mass, grid_mom, grid_f, dt, is_fixed, min_mass, grid_acc, grid_vel)
 
-      call update_particle_velocity(xp, x0, h, nn, grid_vel, grid_acc, dt, flip_fraction, vp)
+      call update_particle_velocity(xp, x0, h, nn, linear, grid_vel, grid_acc, dt, flip_fraction, vp)
 
       select case (scheme)
       case ("usl")
@@ -101,11 +101,11 @@ program vibrating_bar
          error stop "scheme must be usl or musl"
       end select
 
-      call update_strain(xp, x0, h, nn, grid_vel_strain, dt, depsp, epsp, volp)
+      call update_strain(xp, x0, h, nn, linear, grid_vel_strain, dt, depsp, epsp, volp)
 
       call update_stress_elastic(depsp, young, sigp)
 
-      call move_particles(x0, h, nn, grid_vel, dt, xp)
+      call move_particles(x0, h, nn, linear, grid_vel, dt, xp)
 
       do p_i = 1, np
          if (.not. is_inside(xp(p_i), x0, h, nn)) error stop "a particle left the grid"
