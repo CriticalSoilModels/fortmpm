@@ -2,7 +2,7 @@
 module test_shape_quadratic
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, quadratic_shape_functions
+   use fortmpm, only: wp, quadratic_shape_functions, linear_shape_functions, shape_functions, linear, quadratic, max_shp
    implicit none
    private
    public :: collect_shape_quadratic
@@ -14,12 +14,14 @@ contains
    subroutine collect_shape_quadratic(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(4))
+      allocate(testsuite(6))
       testsuite = [ &
          new_unittest("on a node, xp = 2.0", test_on_node), &
          new_unittest("a quarter past a node, xp = 2.25", test_quarter), &
          new_unittest("identities at random points", test_identities), &
-         new_unittest("no jump where the three nodes change", test_no_jump)]
+         new_unittest("no jump where the three nodes change", test_no_jump), &
+         new_unittest("shape_functions with linear", test_choose_linear), &
+         new_unittest("shape_functions with quadratic", test_choose_quadratic)]
    end subroutine collect_shape_quadratic
 
    subroutine test_on_node(error)
@@ -112,5 +114,42 @@ contains
       if (allocated(error)) return
       call check(error, all(abs(dshp_all(:, 1) - dshp_all(:, 2)) < 10*delta), "dshp_by_dx jumps")
    end subroutine test_no_jump
+
+   subroutine test_choose_linear(error)
+      type(error_type), allocatable, intent(out) :: error
+      real(wp) :: shp(2), dshp_by_dx(2)
+      integer  :: i
+      call linear_shape_functions(2.25_wp, 0.0_wp, 1.0_wp, 6, i, shp, dshp_by_dx)
+      call check_choice(error, linear, 2, i, shp, dshp_by_dx)
+   end subroutine test_choose_linear
+
+   subroutine test_choose_quadratic(error)
+      type(error_type), allocatable, intent(out) :: error
+      real(wp) :: shp(3), dshp_by_dx(3)
+      integer  :: i
+      call quadratic_shape_functions(2.25_wp, 0.0_wp, 1.0_wp, 6, i, shp, dshp_by_dx)
+      call check_choice(error, quadratic, 3, i, shp, dshp_by_dx)
+   end subroutine test_choose_quadratic
+
+   subroutine check_choice(error, basis, n_exact, i_exact, shp_exact, dshp_exact)
+      !! shape_functions must give the same as calling the routine of that basis directly.
+      type(error_type), allocatable, intent(out) :: error
+      integer,  intent(in) :: basis, n_exact, i_exact
+      real(wp), intent(in) :: shp_exact(n_exact), dshp_exact(n_exact)
+      real(wp) :: shp(max_shp), dshp_by_dx(max_shp)
+      integer  :: n_shp, i
+
+      call shape_functions(basis, 2.25_wp, 0.0_wp, 1.0_wp, 6, n_shp, i, shp, dshp_by_dx)
+
+      write(error_unit, '(a, i4, a, i4)') "         n_shp got", n_shp, ", expected", n_exact
+      write(error_unit, '(a, i4, a, i4)') "         i     got", i, ", expected", i_exact
+      call check(error, n_shp, n_exact, "wrong n_shp")
+      if (allocated(error)) return
+      call check(error, i, i_exact, "wrong first node i")
+      if (allocated(error)) return
+      call check(error, all(abs(shp(1:n_exact) - shp_exact) < tol), "wrong shp")
+      if (allocated(error)) return
+      call check(error, all(abs(dshp_by_dx(1:n_exact) - dshp_exact) < tol), "wrong dshp_by_dx")
+   end subroutine check_choice
 
 end module test_shape_quadratic

@@ -1,14 +1,14 @@
 ! Transfers between the particles and the grid.
 module mod_mpm_transfer
    use mod_mpm_kinds, only: wp
-   use mod_mpm_shape, only: linear_shape_functions
+   use mod_mpm_shape, only: shape_functions, max_shp
    implicit none
    private
    public :: particles_to_grid
 
 contains
 
-   pure subroutine particles_to_grid(xp, mp, vp, x0, h, nn, grid_mass, grid_mom)
+   pure subroutine particles_to_grid(xp, mp, vp, x0, h, nn, basis, grid_mass, grid_mom)
       !! Map the particle mass and momentum to the grid (P2G).
       !! Assumes every particle is inside the grid: check with is_inside first.
       real(wp), intent(in)  :: xp(:)          !! particle positions
@@ -17,25 +17,28 @@ contains
       real(wp), intent(in)  :: x0             !! position of node 1
       real(wp), intent(in)  :: h              !! node spacing
       integer,  intent(in)  :: nn             !! number of nodes
+      integer,  intent(in)  :: basis          !! shape functions: linear or quadratic
       real(wp), intent(out) :: grid_mass(nn)  !! nodal mass
       real(wp), intent(out) :: grid_mom(nn)   !! nodal momentum
 
       ! Local variables
-      integer :: n_id, p_i
-      real(wp), dimension(2) :: shp, dshp_by_dx
+      integer :: n_id, p_i, n_id_right, n_shp
+      real(wp), dimension(max_shp) :: shp, dshp_by_dx
 
       ! Start from an empty grid every step
       grid_mass = 0.0_wp
       grid_mom  = 0.0_wp
 
       do p_i = 1, size(mp)
-         call linear_shape_functions(xp(p_i), x0, h, nn, n_id, shp, dshp_by_dx)
+      
+         call shape_functions(basis, xp(p_i), x0, h, nn, n_shp, n_id, shp, dshp_by_dx)
 
-         grid_mass(n_id) = grid_mass(n_id) + shp(1) * mp(p_i)
-         grid_mass(n_id+1) = grid_mass(n_id+1) + shp(2) * mp(p_i)
+         n_id_right = n_id + n_shp - 1
+         
+         grid_mass(n_id:n_id_right) = grid_mass(n_id:n_id_right) + shp(1:n_shp) * mp(p_i)
+         
+         grid_mom(n_id:n_id_right) = grid_mom(n_id:n_id_right) + shp(1:n_shp) * mp(p_i) * vp(p_i)
 
-         grid_mom(n_id) = grid_mom(n_id) + shp(1) * mp(p_i) * vp(p_i)
-         grid_mom(n_id+1) = grid_mom(n_id+1) + shp(2) * mp(p_i) * vp(p_i)
       end do
 
    end subroutine particles_to_grid

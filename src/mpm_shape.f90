@@ -6,7 +6,14 @@ module mod_mpm_shape
    use mod_mpm_kinds, only: wp
    implicit none
    private
-   public :: linear_shape_functions, quadratic_shape_functions, is_inside
+   public :: linear_shape_functions, quadratic_shape_functions, shape_functions, is_inside
+   public :: linear, quadratic, max_shp
+
+   ! Values of basis: which shape functions to use
+   integer, parameter :: linear = 1     !! 2 nodes per point
+   integer, parameter :: quadratic = 2  !! 3 nodes per point
+
+   integer, parameter :: max_shp = 4    !! most nodes per point of any basis (cubic, later)
 
 contains
 
@@ -66,6 +73,37 @@ contains
       dshp_by_dx(3) = (r + 0.5_wp) / h
 
    end subroutine quadratic_shape_functions
+
+   pure subroutine shape_functions(basis, xp, x0, h, nn, n_shp, n_id, shp, dshp_by_dx)
+      !! Shape functions and gradients at one point, for the chosen basis.
+      !! Only shp(1:n_shp) and dshp_by_dx(1:n_shp) are used. Entry a belongs to node n_id + a - 1.
+      integer,  intent(in)  :: basis                !! linear or quadratic
+      real(wp), intent(in)  :: xp                   !! position of the point
+      real(wp), intent(in)  :: x0                   !! position of node 1
+      real(wp), intent(in)  :: h                    !! node spacing
+      integer,  intent(in)  :: nn                   !! number of nodes
+      integer,  intent(out) :: n_shp                !! number of nodes the point feels
+      integer,  intent(out) :: n_id                 !! first (left) of those nodes
+      real(wp), intent(out) :: shp(max_shp)         !! shape functions
+      real(wp), intent(out) :: dshp_by_dx(max_shp)  !! their gradients with respect to x
+
+      ! Zero the shape functions and there derivatives so they aren't full of garbage if all the values aren't used
+      shp = 0.0_wp
+      dshp_by_dx = 0.0_wp
+
+      select case (basis)
+      case(linear)
+         n_shp = 2
+         call linear_shape_functions(xp, x0, h, nn, n_id, shp(1:2), dshp_by_dx(1:2))
+      case(quadratic)
+         n_shp = 3
+         call quadratic_shape_functions(xp, x0, h, nn, n_id, shp(1:3), dshp_by_dx(1:3))
+
+      case default
+         error stop "Basis option is not allowed"
+      end select
+
+   end subroutine shape_functions
 
    pure logical function is_inside(xp, x0, h, nn)
       !! True if the point is on the grid, including exactly on the first or last node.

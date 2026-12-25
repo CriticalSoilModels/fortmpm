@@ -2,7 +2,7 @@
 module test_g2p
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, pic_velocity, flip_velocity, update_particle_velocity, particles_to_grid
+   use fortmpm, only: wp, linear, pic_velocity, flip_velocity, update_particle_velocity, particles_to_grid
    implicit none
    private
    public :: collect_g2p
@@ -128,7 +128,7 @@ contains
       call random_particles(xp, x0, h, nn)
       call random_number(mp)
       vp = 0.0_wp
-      call particles_to_grid(xp, mp, vp, x0, h, nn, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x0, h, nn, linear, grid_mass, grid_mom)
       call random_number(grid_vel)
       grid_vel = 2*grid_vel - 1
       call pic_velocity(xp, x0, h, nn, grid_vel, vp)
@@ -149,7 +149,7 @@ contains
       call random_number(mp)
       call random_number(vp)
       vp_old = vp
-      call particles_to_grid(xp, mp, vp, x0, h, nn, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x0, h, nn, linear, grid_mass, grid_mom)
       call random_number(grid_acc)
       grid_acc = 2*grid_acc - 1
       call flip_velocity(xp, x0, h, nn, grid_acc, dt, vp)
@@ -195,7 +195,7 @@ contains
       real(wp), parameter :: xp(2) = [0.25_wp, 0.75_wp], mp(2) = [1.0_wp, 1.0_wp], v_old(2) = [1.0_wp, -1.0_wp]
       real(wp) :: grid_mass(2), grid_mom(2), grid_vel(2), grid_acc(2), v_pic(2), v_flip(2)
 
-      call particles_to_grid(xp, mp, v_old, 0.0_wp, 1.0_wp, 2, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, v_old, 0.0_wp, 1.0_wp, 2, linear, grid_mass, grid_mom)
       grid_vel = grid_mom/grid_mass
       grid_acc = 0.0_wp
       call pic_velocity(xp, 0.0_wp, 1.0_wp, 2, grid_vel, v_pic)

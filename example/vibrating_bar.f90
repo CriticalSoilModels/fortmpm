@@ -6,7 +6,7 @@
 !   u(x, t) = (v0 / omega) sin(pi x / (2 L)) sin(omega t)
 ! The total energy, kinetic plus strain, should stay at its starting value.
 program vibrating_bar
-   use fortmpm, only: wp, particles_to_grid, internal_force, update_grid, update_particle_velocity, &
+   use fortmpm, only: wp, linear, particles_to_grid, internal_force, update_grid, update_particle_velocity, &
                       update_strain, move_particles, update_stress_elastic, is_inside
    use fplotlib, only: plot, xlabel, ylabel, title, grid, legend, savefig, figure
    implicit none
@@ -81,7 +81,7 @@ program vibrating_bar
 
    do step = 1, n_steps
 
-      call particles_to_grid(xp, mp, vp, x0, h, nn, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x0, h, nn, linear, grid_mass, grid_mom)
 
       ! Writing internal force to grid_f since there is no external forcing
       call internal_force(xp, volp, sigp, x0, h, nn, grid_f)
@@ -95,7 +95,7 @@ program vibrating_bar
          grid_vel_strain = grid_vel
       case ("musl")
          ! Second P2G. update_grid with zero force gives momentum/mass, with fixed and empty nodes zeroed.
-         call particles_to_grid(xp, mp, vp, x0, h, nn, grid_mass, grid_mom)
+         call particles_to_grid(xp, mp, vp, x0, h, nn, linear, grid_mass, grid_mom)
          call update_grid(grid_mass, grid_mom, zero_f, dt, is_fixed, min_mass, grid_acc_unused, grid_vel_strain)
       case default
          error stop "scheme must be usl or musl"

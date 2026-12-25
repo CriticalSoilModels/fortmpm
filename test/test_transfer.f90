@@ -2,7 +2,7 @@
 module test_transfer
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, particles_to_grid
+   use fortmpm, only: wp, linear, quadratic, particles_to_grid
    implicit none
    private
    public :: collect_transfer
@@ -14,12 +14,13 @@ contains
    subroutine collect_transfer(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(4))
+      allocate(testsuite(5))
       testsuite = [ &
          new_unittest("P2G, one particle (S2.1)", test_one_particle), &
          new_unittest("P2G, two particles (S2.2)", test_two_particles), &
          new_unittest("P2G, untouched nodes are zero", test_untouched_nodes), &
-         new_unittest("P2G conserves mass and momentum", test_conservation)]
+         new_unittest("P2G conserves mass and momentum", test_conservation), &
+         new_unittest("P2G, quadratic, one particle", test_quadratic_particle)]
    end subroutine collect_transfer
 
    subroutine test_one_particle(error)
@@ -41,18 +42,29 @@ contains
                      mom_exact=[0.0_wp, 3.0_wp, 3.0_wp, 0.0_wp])
    end subroutine test_untouched_nodes
 
+   subroutine test_quadratic_particle(error)
+      !! The particle at xp = 2.25 worked out by hand: shape functions 1/32, 22/32 and 9/32 at nodes 2, 3 and 4.
+      type(error_type), allocatable, intent(out) :: error
+      call check_p2g(error, xp=[2.25_wp], mp=[32.0_wp], vp=[2.0_wp], &
+                     mass_exact=[0.0_wp, 1.0_wp, 22.0_wp, 9.0_wp, 0.0_wp], &
+                     mom_exact=[0.0_wp, 2.0_wp, 44.0_wp, 18.0_wp, 0.0_wp], basis=quadratic)
+   end subroutine test_quadratic_particle
+
    ! Compare with hand calculations on a grid with x0 = 0 and h = 1
 
-   subroutine check_p2g(error, xp, mp, vp, mass_exact, mom_exact)
+   subroutine check_p2g(error, xp, mp, vp, mass_exact, mom_exact, basis)
       type(error_type), allocatable, intent(out) :: error
       real(wp), intent(in) :: xp(:), mp(:), vp(:), mass_exact(:), mom_exact(:)
+      integer,  intent(in), optional :: basis   !! linear if left out
       real(wp) :: grid_mass(size(mass_exact)), grid_mom(size(mass_exact))
-      integer  :: nn, p, j
+      integer  :: nn, p, j, basis_used
 
       nn = size(mass_exact)
+      basis_used = linear
+      if (present(basis)) basis_used = basis
       grid_mass = 99.0_wp   ! leftovers from a previous step, which P2G must clear
       grid_mom  = 99.0_wp
-      call particles_to_grid(xp, mp, vp, 0.0_wp, 1.0_wp, nn, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, 0.0_wp, 1.0_wp, nn, basis_used, grid_mass, grid_mom)
 
       do p = 1, size(xp)
          write(error_unit, '(a, i0, a, f7.4, a, f7.4, a, f7.4)') &
@@ -83,7 +95,7 @@ contains
       xp = x0 + xp*h*(nn - 1)
       vp = 2*vp - 1   ! both directions
 
-      call particles_to_grid(xp, mp, vp, x0, h, nn, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x0, h, nn, linear, grid_mass, grid_mom)
 
       write(error_unit, '(a, i0, a, i0, a)') "       ", np, " random particles, ", nn, " nodes"
       write(error_unit, '(a)')           "                    particles        grid"

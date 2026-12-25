@@ -4,7 +4,7 @@
 ! know about them.
 module mod_mpm_model_1d
    use mod_mpm_kinds, only: wp
-   use mod_mpm_shape, only: is_inside
+   use mod_mpm_shape, only: is_inside, linear
    use mod_mpm_transfer, only: particles_to_grid
    use mod_mpm_force, only: internal_force, external_force
    use mod_mpm_grid, only: update_grid
@@ -19,6 +19,7 @@ module mod_mpm_model_1d
       real(wp) :: x0                         !! position of node 1
       real(wp) :: h                          !! node spacing
       integer  :: nn                         !! number of nodes
+      integer  :: basis = linear             !! shape functions; only linear works until every kernel is converted
       real(wp) :: min_mass = 1.0e-10_wp      !! nodes at or below this mass count as empty
       logical,  allocatable :: is_fixed(:)   !! true where the node is held still
       real(wp), allocatable :: mass(:)       !! nodal mass
@@ -112,7 +113,8 @@ contains
       real(wp) :: zero_f(grid%nn), acc_unused(grid%nn)  ! for the second P2G of MUSL
       integer  :: p_i
 
-      call particles_to_grid(particles%x, particles%m, particles%v, grid%x0, grid%h, grid%nn, grid%mass, grid%mom)
+      call particles_to_grid(particles%x, particles%m, particles%v, grid%x0, grid%h, grid%nn, grid%basis, &
+                             grid%mass, grid%mom)
 
       call internal_force(particles%x, particles%vol, particles%sig, grid%x0, grid%h, grid%nn, grid%f)
       call external_force(particles%x, particles%f_ext, grid%x0, grid%h, grid%nn, f_ext)
@@ -129,7 +131,8 @@ contains
       case ("musl")
          ! update_grid with zero force gives momentum/mass, with fixed and empty nodes zeroed
          zero_f = 0.0_wp
-         call particles_to_grid(particles%x, particles%m, particles%v, grid%x0, grid%h, grid%nn, grid%mass, grid%mom)
+         call particles_to_grid(particles%x, particles%m, particles%v, grid%x0, grid%h, grid%nn, grid%basis, &
+                                grid%mass, grid%mom)
          call update_grid(grid%mass, grid%mom, zero_f, dt, grid%is_fixed, grid%min_mass, acc_unused, vel_strain)
       case default
          error stop "scheme must be usl or musl"
