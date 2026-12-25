@@ -20,16 +20,16 @@ contains
       real(wp), intent(out) :: grid_f_int(nn)  !! nodal internal force
 
       ! Local variables
-      integer :: p_i, i
+      integer :: p_i, n_id
       real(wp) :: dshp_by_dx(2), shp(2)
       
       grid_f_int = 0.0_wp
 
       do p_i = 1, size(xp)
-         call linear_shape_functions(xp(p_i), x0, h, nn, i, shp, dshp_by_dx)
+         call linear_shape_functions(xp(p_i), x0, h, nn, n_id, shp, dshp_by_dx)
 
-         grid_f_int(i) = grid_f_int(i) - volp(p_i) * sigp(p_i) * dshp_by_dx(1)
-         grid_f_int(i+1) = grid_f_int(i+1) - volp(p_i) * sigp(p_i) * dshp_by_dx(2)
+         grid_f_int(n_id) = grid_f_int(n_id) - volp(p_i) * sigp(p_i) * dshp_by_dx(1)
+         grid_f_int(n_id+1) = grid_f_int(n_id+1) - volp(p_i) * sigp(p_i) * dshp_by_dx(2)
       end do
    end subroutine internal_force
 

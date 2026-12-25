@@ -10,24 +10,24 @@ module mod_mpm_shape
 
 contains
 
-   pure subroutine linear_shape_functions(xp, x0, h, nn, i, shp, dshp_by_dx)
+   pure subroutine linear_shape_functions(xp, x0, h, nn, n_id, shp, dshp_by_dx)
       !! Linear shape functions and their gradients at one point.
       !! Assumes the point is inside the grid: check with is_inside first.
       real(wp), intent(in)  :: xp             !! position of the point
       real(wp), intent(in)  :: x0             !! position of node 1
       real(wp), intent(in)  :: h              !! node spacing
       integer,  intent(in)  :: nn             !! number of nodes
-      integer,  intent(out) :: i              !! left node of the cell that owns the point
-      real(wp), intent(out) :: shp(2)         !! shape functions of nodes i and i + 1
+      integer,  intent(out) :: n_id           !! left node of the cell that owns the point
+      real(wp), intent(out) :: shp(2)         !! shape functions of nodes n_id and n_id + 1
       real(wp), intent(out) :: dshp_by_dx(2)  !! their gradients with respect to x
 
-      real(wp) :: x_left     ! position of node i
-      real(wp) :: xp_local   ! distance from node i to the point
+      real(wp) :: x_left     ! position of node n_id
+      real(wp) :: xp_local   ! distance from node n_id to the point
 
       ! Find the cell. min puts a point on the last node in the last cell.
-      i = min(floor((xp - x0)/h) + 1, nn - 1)
+      n_id = min(floor((xp - x0)/h) + 1, nn - 1)
 
-      x_left   = x0 + (i - 1)*h
+      x_left   = x0 + (n_id - 1)*h
       xp_local = xp - x_left
 
       shp(2) = xp_local/h

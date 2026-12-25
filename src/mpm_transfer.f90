@@ -21,7 +21,7 @@ contains
       real(wp), intent(out) :: grid_mom(nn)   !! nodal momentum
 
       ! Local variables
-      integer :: i, p_i
+      integer :: n_id, p_i
       real(wp), dimension(2) :: shp, dshp_by_dx
 
       ! Start from an empty grid every step
@@ -29,13 +29,13 @@ contains
       grid_mom  = 0.0_wp
 
       do p_i = 1, size(mp)
-         call linear_shape_functions(xp(p_i), x0, h, nn, i, shp, dshp_by_dx)
+         call linear_shape_functions(xp(p_i), x0, h, nn, n_id, shp, dshp_by_dx)
 
-         grid_mass(i) = grid_mass(i) + shp(1) * mp(p_i)
-         grid_mass(i+1) = grid_mass(i+1) + shp(2) * mp(p_i)
+         grid_mass(n_id) = grid_mass(n_id) + shp(1) * mp(p_i)
+         grid_mass(n_id+1) = grid_mass(n_id+1) + shp(2) * mp(p_i)
 
-         grid_mom(i) = grid_mom(i) + shp(1) * mp(p_i) * vp(p_i)
-         grid_mom(i+1) = grid_mom(i+1) + shp(2) * mp(p_i) * vp(p_i)
+         grid_mom(n_id) = grid_mom(n_id) + shp(1) * mp(p_i) * vp(p_i)
+         grid_mom(n_id+1) = grid_mom(n_id+1) + shp(2) * mp(p_i) * vp(p_i)
       end do
 
    end subroutine particles_to_grid

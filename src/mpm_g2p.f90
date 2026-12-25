@@ -24,13 +24,13 @@ contains
 
       ! Local variables
       real(wp) :: shp(2), dshp_by_dx(2)
-      integer :: i, node_id
+      integer :: p_i, n_id
       ! v_p = sum_i N_i v_i.
 
-      do concurrent (i = 1:size(xp)) local(node_id, shp, dshp_by_dx)
-         call linear_shape_functions(xp(i), x0, h, nn, node_id, shp, dshp_by_dx)
+      do concurrent (p_i = 1:size(xp)) local(n_id, shp, dshp_by_dx)
+         call linear_shape_functions(xp(p_i), x0, h, nn, n_id, shp, dshp_by_dx)
          
-         vp(i) = shp(1) * grid_vel(node_id) + shp(2) * grid_vel(node_id + 1)
+         vp(p_i) = shp(1) * grid_vel(n_id) + shp(2) * grid_vel(n_id + 1)
       end do
 
 
@@ -48,12 +48,12 @@ contains
 
       ! Local variables
       real(wp) :: shp(2), dshp_by_dx(2)
-      integer :: i, node_id
+      integer :: p_i, n_id
 
-      do concurrent (i = 1:size(xp)) local(node_id, shp, dshp_by_dx)
-         call linear_shape_functions(xp(i), x0, h, nn, node_id, shp, dshp_by_dx)
+      do concurrent (p_i = 1:size(xp)) local(n_id, shp, dshp_by_dx)
+         call linear_shape_functions(xp(p_i), x0, h, nn, n_id, shp, dshp_by_dx)
 
-         vp(i) = vp(i) + dt * ( shp(1) * grid_acc(node_id) + shp(2) * grid_acc(node_id + 1) )
+         vp(p_i) = vp(p_i) + dt * ( shp(1) * grid_acc(n_id) + shp(2) * grid_acc(n_id + 1) )
       end do
 
    end subroutine flip_velocity
@@ -101,12 +101,12 @@ contains
 
       ! Local variables
       real(wp) :: shp(2), dshp_by_dx(2)    
-      integer :: p_i, node_id
+      integer :: p_i, n_id
 
-      do concurrent (p_i = 1:size(xp)) local(node_id, shp, dshp_by_dx)
-         call linear_shape_functions(xp(p_i), x0, h, nn, node_id, shp, dshp_by_dx)
+      do concurrent (p_i = 1:size(xp)) local(n_id, shp, dshp_by_dx)
+         call linear_shape_functions(xp(p_i), x0, h, nn, n_id, shp, dshp_by_dx)
 
-         depsp(p_i) = dt * ( dshp_by_dx(1) * grid_vel(node_id) + dshp_by_dx(2) * grid_vel(node_id + 1) )
+         depsp(p_i) = dt * ( dshp_by_dx(1) * grid_vel(n_id) + dshp_by_dx(2) * grid_vel(n_id + 1) )
          
          epsp(p_i) = epsp(p_i) + depsp(p_i)
 
@@ -126,12 +126,12 @@ contains
 
       ! Local variables
       real(wp) :: shp(2), dshp_by_dx(2)
-      integer :: p_i, node_id
+      integer :: p_i, n_id
 
-      do concurrent (p_i = 1:size(xp)) local(node_id, shp, dshp_by_dx)
-         call linear_shape_functions(xp(p_i), x0, h, nn, node_id, shp, dshp_by_dx)
+      do concurrent (p_i = 1:size(xp)) local(n_id, shp, dshp_by_dx)
+         call linear_shape_functions(xp(p_i), x0, h, nn, n_id, shp, dshp_by_dx)
 
-         xp(p_i) = xp(p_i) + dt * (shp(1) * grid_vel(node_id) + shp(2) * grid_vel(node_id + 1) )
+         xp(p_i) = xp(p_i) + dt * (shp(1) * grid_vel(n_id) + shp(2) * grid_vel(n_id + 1) )
 
       end do
    end subroutine move_particles
