@@ -29,7 +29,7 @@
   gfortran: `FPM_FC=gfortran FPM_FFLAGS= fpm test --profile debug`.
 - #insight `gfortran` does _not_ check array bounds in a plain `fpm build`; it needs
   `--profile debug`.
-- #decided (2026-12-19) Code is all lower case, since Fortran ignores case. This differs from
+- #superseded (2026-12-25, now follows `critical-soil-models`, see @ch-naming) Code is all lower case, since Fortran ignores case. This differs from
   `critical-soil-models`, which uses upper case for constants and for symbols such as `G`.
 - #proposed Particle data is stored as plain arrays, such as `x(:,:)` with shape `(dim, np)` and
   `sig(:,:)` with shape `(6, np)`.
@@ -139,3 +139,50 @@ recommendation and becomes decided once it is agreed or implemented.
 - #proposed A 1D explicit MPM with linear basis functions, USL update order, FLIP/PIC
   transfers and a linear elastic model, validated against the vibrating-bar solution. Then
   2D, then GIMP and B-splines with grid-crossing tests.
+
+- #decided (2026-12-21) Loops whose iterations each write only their own entries use `do concurrent`, with
+  `local(...)` for the scratch variables: the grid update and the G2P loops (PIC, FLIP, strain, move). P2G and the
+  internal force stay plain `do` loops, because several particles add to the same node. No change in results.
+
+- #decided (2026-12-22) An objective stress rate must be added before 2D. In 1D there is no rotation, so the plain
+  update $sigma arrow.l sigma + E Delta epsilon$ is correct. In 2D and 3D a material that rotates without
+  deforming must carry its stress around with it; adding $D thin Delta epsilon$ alone would leave the stress fixed
+  in space and create stress from pure rotation. Start with the Jaumann rate (spin from the antisymmetric part of
+  the velocity gradient), the usual choice in geotechnical MPM codes; Green-Naghdi or Truesdell later if needed. It belongs at the particle,
+  before the call to the constitutive model, so `integrate_stress` from critical-soil-models stays unchanged.
+  Test: rigid rotation of a stressed block by 90 degrees.
+
+- #decided (2026-12-24) Set-up and time stepping shared by all 1D models are in `src/mpm_model_1d.f90`. The types
+  `grid_1d` and `particles_1d` only bundle plain arrays; the kernels still take plain arrays. The stress update
+  is called by the example, after `step_motion`.
+- #proposed (2026-12-24, implemented) External forces are set on the particles (`particles%f_ext`) and mapped to the
+  grid, so gravity and end loads use the same path. An end load acts at the last particle, half a particle spacing
+  inside the end of the bar.
+- #decided (2026-12-24) Each example writes to its own folder, `output/<example>/`.
+
+- #proposed (2026-12-24) Porous and non-porous materials share one solid core, and water is added by composition, not
+  inheritance. `grid_1d` keeps only the geometry; `grid_field_1d` holds the nodal arrays and fixed nodes of one velocity
+  field (solid, water, or a second body in contact); `particles_1d` stays as it is, with `sig` meaning effective stress;
+  `pore_water_1d` holds the per-particle water arrays and exists only for porous bodies. Each formulation has its own step
+  routine, so no kernel asks whether there is water. Do the split when the saturated column is started.
+- #proposed (2026-12-24) No `class` or type-bound procedures in anything called per particle or per node.
+
+- #proposed (2026-12-24) Every material model returns Cauchy stress. Models take either $Delta epsilon$ (rate form) or $F$ (total form). Particles
+  carry $F$; add it in 1D before the large-strain manufactured bar.
+- #proposed (2026-12-24) Split `step_motion` into phases (to grid, forces, grid update, to particles) that are called in turn, so contact, drag, FEM or a fluid
+  solver can act between forces and grid update.
+- #proposed (2026-12-24) Kernels loop over the nodes a particle feels, `do a = 1, n_shp`, instead of naming `i` and `i+1`. Do this with the B-splines.
+
+- #decided (2026-12-24) The source files stay as they are for now; they will be reorganised later.
+- #proposed (2026-12-24) Later layout: folders by role, not by dimension, moved when 2D starts.
+- #proposed (2026-12-24) Explicit and implicit share the transfer kernels and types. Only the grid update differs. Linear solvers sit behind one routine.
+- #decided (2026-12-24) The PFFP is a rigid body, coupled to the soil through contact at the grid.
+- #proposed (2026-12-24) Contact and prescribed motion are imposed at the real surface of the body, not at every node it touches. See @sec-piston.
+- #decided (2026-12-25, user agreed) *Choosing the shape function.* Pass a `basis` (`linear`, `quadratic`, later `cubic`), stored in `grid_1d`. One routine `shape_functions` picks the function and returns
+  `n_shp`. Local arrays have a fixed size `max_shp = 4`, and loops run over `1:n_shp`.
+  - Not a global setting: linear and quadratic could not be compared in one run or one test program.
+  - Not `n_shp` as an input: it follows from the basis, and arrays sized at run time inside a particle loop are risky on a GPU.
+  - Later option: evaluate once per step and store per particle. Fewer evaluations but more memory traffic; the implicit solver will want it. Measure first.
+  - *In 2D and 3D:* call the same 1D routine once per direction and multiply, $N = N_x N_y N_z$. Store only the 1D values (3 directions, `max_shp` each), not all the products. Quadratic: 9 nodes per
+    particle in 2D, 27 in 3D, against 4 and 8 for linear. Loop over nodes rather than use `i:last`, since the nodes are no longer consecutive.
+  - Limit: only for grids of rectangular cells. Triangles, CPDI and curved patches need another routine.

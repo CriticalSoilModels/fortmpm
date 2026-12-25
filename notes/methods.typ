@@ -181,6 +181,7 @@ check the pressure noise early, in a still water column and a dam break.
 + *Total Lagrangian.* Check that it agrees with UL at small strain, then at large strain.
 + *GIMP, then quadratic B-splines (this is IGA-MPM in 1D).* Test with particles that cross cells. This needs the number of nodes
   per particle to be variable.
++ *Contact on a fixed grid.* Two velocity fields, a rigid block on an elastic column (see the discussion log, 2026-12-22).
 + *APIC, then XPIC.* Compare energy and noise with the PIC/FLIP blend.
 + *First-order DGMPM.* Repeat the elastic impact test of [1], one and two particles per cell. This is a new grid solver, not
   an option in the old one.

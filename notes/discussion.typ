@@ -380,3 +380,433 @@ Timing of a throwaway 1D P2G (gfortran 15.2, 14 threads on the laptop, million p
   Practical Guide_ (written around Anura3D), Ch. 4.2, presents the "widely used" MUSL scheme. Neither source says in
   so many words "Anura3D uses MUSL", so this is a strong reading, not a quote.
 - Bisht's cone penetration thesis uses USL instead and found USL better than USF.
+
+=== Does `do concurrent` speed up the CPU code? (2026-12-21)
+
+Long bar, 4 million particles (2 million cells), MUSL with FLIP, 40 steps, best of 3. LFortran 0.71 `--fast`,
+`--openmp` (which turns `do concurrent` into OpenMP loops; it needs LLVM's `libomp`, taken from the conda package
+cache with `--openmp-lib-dir`). Milliseconds per step:
+#table(
+  columns: 7,
+  table.header([Kernel], [Serial], [1 thread], [2], [4], [8], [14]),
+  [P2G], [16.5], [16.3], [16.2], [16.5], [17.2], [16.4],
+  [internal force], [6.7], [6.6], [6.6], [6.7], [6.8], [6.6],
+  [update grid], [5.4], [5.6], [4.7], [4.6], [4.6], [4.5],
+  [velocity (blend)], [16.4], [27.0], [17.7], [16.1], [13.9], [14.1],
+  [second P2G], [21.8], [22.1], [20.7], [21.0], [21.2], [20.7],
+  [strain], [5.4], [8.1], [4.5], [4.3], [4.0], [3.8],
+  [stress], [2.4], [2.4], [2.4], [2.5], [2.6], [2.6],
+  [move], [5.6], [9.6], [4.9], [3.8], [2.5], [2.5],
+  [*total*], [*80.5*], [98.2], [77.6], [75.7], [73.1], [*71.8*],
+)
+Results identical in every case. Overall only 11% faster with 14 threads.
+- #insight More than half the step is P2G (twice) and the internal force, which stay serial. Even if everything
+  else took no time, the step could not get more than about twice as fast (Amdahl's law).
+- #insight The parallel loops do little arithmetic per number read, so they are limited by memory speed, not cores:
+  the move gains 2.2 times, the strain 1.4 times, and nothing improves past about 8 threads.
+- #insight One thread with OpenMP is slower than the serial build: the parallel loop setup costs, and the compiler
+  may optimize the outlined loop less well.
+- A stiffer bar only makes the time step smaller, so more steps; the cost of one step depends on the number of
+  particles. Scaling is tested with more particles, not more stiffness.
+- To scale: parallel P2G (colouring or per-thread grids), and fewer passes over memory (for example the blend
+  recomputes the shape functions twice and uses two temporary arrays; one fused G2P loop would read them once).
+
+=== The PFFP tip without moving the grid (2026-12-22)
+
+The user does not want non-uniform or moving cells. Option: *frictional contact on a fixed uniform grid*.
+- Precedent: Mohapatra et al. (2024, IJNAMG, #link("https://doi.org/10.1002/nag.3929")[10.1002/nag.3929]),
+  laboratory free fall cone in marine clay with GIMP in Uintah: fixed grid, friction contact with coefficient
+  $mu$, the interface between the materials found by logistic regression. Zambrano-Cruzatty and Yerro (2020,
+  #link("https://doi.org/10.1016/j.sandf.2020.04.002")[10.1016/j.sandf.2020.04.002]) used a moving mesh plus a
+  frictional contact algorithm and a rigid body algorithm in Anura3D, so the contact part carries over.
+- How it works: the penetrometer and the soil each get their own velocity field on the shared grid. Where both
+  have mass at a node, their velocities are corrected so they do not interpenetrate, with Coulomb friction along
+  the surface. The correction is the contact force.
+- #insight The PFFP measures _deceleration_: the total force on a rigid body. That sum over many nodes is much
+  smoother than the local stress at the tip. Treat the PFFP as a rigid body: one velocity, its motion from the total
+  contact force (and gravity, buoyancy, drag).
+- Known weakness: contact is felt up to about a cell early, because nodes see both bodies before they touch. Fixes:
+  use the exact penetrometer geometry (distance to its surface) for the normal and the gap instead of
+  particle-mapped values; B-splines; a finer uniform grid (affordable on a GPU).
+- Alternative: penalty or barrier contact at points on the exact surface, with no velocity field for the PFFP.
+- #proposed 1D stepping stone: a rigid block dropped onto an elastic column, with two velocity fields. Checked
+  against the exact impact solution (stress $= rho c v$ at contact).
+
+=== What recent MPM papers use for frictional contact (2026-12-22)
+
+From the Zotero library and a web search. Five families:
++ *Grid-based, two velocity fields* (Bardenhagen et al. 2001; Huang et al. 2011). Still the most common in
+  geotechnics: Uintah (Mohapatra et al. 2024, free fall cone), Anura3D (Zambrano-Cruzatty and Yerro 2020;
+  Martinelli and Galavi 2022), a B-spline version for impact and penetration (Li, Lian, Li, Gao 2023, Comput. Mech.,
+  #link("https://doi.org/10.1007/s00466-023-02414-8")[10.1007/s00466-023-02414-8]), and a two-phase version
+  (Sung, Kularathna, Kumar 2023, arXiv 2303.00860). Simple, explicit, no parameters; contact felt about a cell early.
++ *Penalty at boundary points:* a hybrid with penalty normal forces and grid friction (CMAME 2021); boundary
+  material points against segments (Kakouris et al. 2025, IJNME). Needs a stiffness, allows some interpenetration.
++ *Barrier* (as in incremental potential contact): mortar segment-to-segment detection with an energy barrier, no
+  penalty parameter (CMAME 431, 2024, 117294).
++ *Nitsche:* weak enforcement, variationally consistent, no extra unknowns (Comput. Part. Mech. 2024).
++ *Rigid bodies by level sets or distance fields:* soils against rigid objects of complex shape (Zhao, Choo, Jiang,
+  Li); a dynamic distance field with a non-linear penalty (Flores Azua, UMaine thesis 2025); implicit GIMP contact
+  with a rigid body (Bird et al. 2024, Comput. Geotech. 174; 3D dynamic version arXiv 2412.01565).
+- #insight The trend is away from detecting the surface from particles on the grid and towards the exact surface:
+  boundary points, level sets or distance fields. That fits the PFFP, which is rigid and has a known shape.
+- #proposed 1D: start with two velocity fields (simplest, fits the explicit code). 2D impact: the PFFP as a rigid
+  body with its exact distance field, with penalty or barrier contact; compare with the grid-based method.
+- Not yet read beyond abstracts and search summaries; read the papers before choosing.
+
+=== Why track state on particles, if the two frames are equivalent? (2026-12-22)
+
+#question Lagrangian and Eulerian descriptions are mathematically the same, so why can't a fixed grid track state
+variables just as well?
+- It can: $D q \/ D t = partial q \/ partial t + v thin partial q \/ partial x$. The difference is numerical.
+  On a fixed grid every state variable needs its own advection equation, and the advection term smears sharp
+  features (first-order upwind adds a diffusion of about $v h (1 - C) \/ 2$) or overshoots with higher-order
+  schemes. Interfaces need extra machinery (VOF, level sets), and stress needs an objective rate during advection.
+- On particles the advection term vanishes: history moves with the material exactly. MPM keeps the history on
+  particles and solves momentum on a grid rebuilt every step.
+- This led to the decision to add an objective stress rate before 2D (see the design chapter).
+
+== 2026-12-24
+
+=== Why B-splines rather than GIMP or CPDI?
+
+From general knowledge, not a literature check.
+- The premise is partly right: GIMP is still widely used, also in geotechnics (Mohapatra et al. 2024, above). The move to
+  B-splines is clearest in methods research and computer graphics.
+- GIMP gives the particle a width, which must be updated or stretched particles separate. CPDI tracks a deforming
+  parallelogram, which becomes badly distorted under extreme shear. B-splines smooth the grid functions
+  instead, so particles stay points with no shape to track. Their costs: more nodes, special functions at walls, contact
+  felt from further away.
+- #insight In 1D, GIMP with a particle width of exactly $h$ gives the quadratic B-spline. With 2 particles per cell
+  the width is $h\/2$, so GIMP lies between the linear functions and the B-spline.
+
+=== IGA-MPM or B-spline MPM for the impact?
+
+#question *Does IGA have global basis functions, while B-splines are local?* No: both are local. A function of degree
+$p$ spans $p + 1$ cells per direction in either. B-splines are the functions; IGA is the approach of
+using the functions that describe the geometry (often NURBS, weighted B-splines) for the solution too.
+- #insight On one uniform straight grid the two methods are the same. IGA-MPM adds curved or fitted grids, uneven
+  cells and several patches joined together.
+- #proposed For the PFFP: B-splines on the fixed uniform grid, with the exact cone surface handled by contact. A curved
+  IGA grid fits the cone only if it moves with it, which the user wants to avoid (2026-12-22). Multipatch
+  stays "only if needed".
+- #question *Does IGA not give more smoothness, and so remove cell crossing?* It does compared with linear MPM, but the
+  smoothness comes from the B-splines, so B-spline MPM of the same degree has exactly the same. Degree $p$ gives $p - 1$
+  continuous derivatives inside a patch: linear, the gradient jumps; quadratic, it is continuous; cubic, its slope is
+  continuous too.
+- #insight It is the smoothness, not the degree, that removes the jump: ordinary quadratic finite elements still
+  have a gradient that jumps between elements. Where IGA patches are joined with only $C^0$ continuity, the jump comes back.
+- #question *Why did Alsardi, Yerro and Long use IGA rather than plain B-splines?* Asked by the user, who was right that there
+  is more to it than curved geometry. Read in the paper (from Zotero; introduction, framework, 1D wave, footing set-up,
+  conclusions): #link("https://doi.org/10.1016/j.compgeo.2025.107743")[10.1016/j.compgeo.2025.107743].
+  + _Joining grid regions._ Their footing sits in a moving patch and the soil in a compressing patch. This is Anura3D's
+    moving mesh technique carried over to smooth functions.
+  + _A deliberate break between patches._ Open knot vectors make the functions reach 1 at the patch edge, so a boundary
+    condition is applied exactly at the interface, and the reaction force is easy to integrate there.
+    The price, which they state, is some cell crossing error at that line.
+  + _Geometry._ NURBS give exact cylinders, and work from CAD geometry. In simple geometries they use
+    plain B-splines themselves (all weights 1).
+  + Cell crossing is given as the reason for B-splines; NURBS are added for geometry. Moutsanidis, Long and Bazilevs (2020),
+    #link("https://doi.org/10.1016/j.cma.2020.113346")[10.1016/j.cma.2020.113346] (introduction read), also give exact
+    conic sections, and the symmetry that follows, as the main advantage of NURBS over B-splines.
+- #insight For the PFFP the real choice is how the soil meets the tip: a moving patch with a sharp interface, or a
+  fixed grid with a contact algorithm. The first gives exact conditions at the interface but needs a moving, compressing grid.
+- #insight In their 1D large-strain wave, _quadratic_ B-splines stop converging above 16 elements and then get worse; cubic
+  ones do not. Their explanation: the second derivative of a quadratic B-spline still jumps between cells. So quadratic
+  may not be enough for our large bar either.
+- #proposed Write the 1D B-splines so that the degree can be raised, and run the refinement table with quadratic and cubic.
+
+=== One program for porous and non-porous materials
+
+#question How should the types be designed so that the program solves both ordinary mechanics and poromechanics? Do the
+particle and grid types add overhead on a GPU? (User's view: no, they are only groups of long arrays, and the arrays are
+what gets passed.)
+
+*Four levels of water.* Each adds to the one before:
+#table(
+  columns: (1.3fr, 2fr, 1fr, 1fr),
+  table.header([*Level*], [*Extra data*], [*Velocity fields*], [*Particle sets*]),
+  [Dry, drained, or non-porous], [none], [1], [1],
+  [Undrained], [pore pressure, porosity], [1], [1],
+  [Two-phase, single-point], [also water mass and velocity], [2], [1],
+  [Two-phase, double-point], [water has its own particles], [2], [2],
+)
+
+Single-point: the particles follow the solid and carry the water's data, and water flows relative to them (Fern et al. 2019,
+Ch. 2). In Martinelli and Galavi (2022, eqs. 5 and 7), with $p$ positive in tension:
+$ rho_L a_L = nabla p + rho_L b - (n mu_L)/kappa_L (v_L - v_S), quad
+  (1 - n) rho_S a_S + n rho_L a_L = nabla dot (sigma' + p I) + rho_m b $
+
+- #insight Without water the second equation is ordinary mechanics with $sigma' = sigma$. So the solid is the base and water is an
+  addition. The soil model always sees effective stress; `internal_force` is given $sigma' + p$ and does not know why.
+- #insight The grid needs one set of nodal arrays per _velocity field_. Water is a second field, and so is a second body
+  in multi-field contact. One type serves both.
+- Reused unchanged: `particles_to_grid`, `internal_force`, `update_particle_velocity`, called again with water arrays. New: drag at the
+  nodes (implicit, a 2 by 2 solve per node) and the pore pressure update. `update_strain` must be split, because it also
+  changes the particle volume, which only the solid may do.
+- A steel cone in saturated soil is two bodies: the cone has no water data, and the two meet through contact.
+
+*GPU overhead* (from general knowledge; not measured, no suitable GPU or `nvfortran` on this machine).
+- #insight The user is right: the types cost nothing that matters, _because_ the kernels take plain arrays. An array of
+  particle types, `type(particle) :: p(np)`, would be the slow layout
+  (#superseded the same day: not always, see @sec-layouts).
+- What would cost time is work left on the CPU between kernels, since the data must travel back and forth each step. `step_motion` has
+  some now: whole-array statements, the loop that checks for particles leaving the grid, and work arrays created every call.
+- #confusion The proposed layout `sig(6, np)` is not a set of long arrays: it keeps one particle's six components together. That suits a
+  CPU and a call to the soil model with `sig(:, p)`. A GPU usually prefers `sig(np, 6)` (#superseded: only if the particles stay sorted, see @sec-layouts). No difference in 1D. #todo Measure before 2D.
+
+=== Keeping the solver open: stress measures, hardware, FEM, heat and fluids
+
+*Stress measures* (derived here or general knowledge). #insight The grid never needs to know which one is used: the internal force always takes
+Cauchy stress and the current volume. Two families of material model sit behind that:
+- _Rate form_ (soil models): $Delta epsilon$ and the old stress go in, with an objective rate (Jaumann, Green-Naghdi, Truesdell) for rotation.
+- _Total form_ (hyperelastic): the deformation gradient $F$ goes in. Neo-Hookean, Hencky, or Green-Lagrange strain with second Piola-Kirchhoff
+  stress. The model converts to Cauchy before returning.
+- So each particle must carry $F$. In 1D that is one number, $F_(n+1) = (1 + Delta t thin partial v \/ partial x) F_n$. Our 1D strain is a sum of
+  increments, so it approaches $ln F$ and the present model is already Hencky-like: $sigma = E ln F$.
+- #confusion Linear elasticity in Green-Lagrange strain is unsafe in strong compression. In 1D $P = E F (F^2 - 1) \/ 2$, whose slope is zero at
+  $F = 1 \/ sqrt(3) approx 0.58$: beyond that, more compression needs less force.
+
+#question *Does the CB-Geo version used by Soga's group run on GPUs?* No sign of it. #link("https://github.com/geomechanics/mpm")[geomechanics/mpm]
+(Soga and Kamrin groups, Berkeley) is C++ with MPI and OpenMP. Its master branch has no CUDA, Kokkos or OpenACC files or build options, and no branch
+is named for it (checked 2026-12-24; private work would not show). It has Green-Lagrange and Hencky hyperelastic models and a branch
+called `thermo-mechanical`, both worth reading.
+
+*Which hardware?*
+#table(
+  columns: (1fr, 3fr),
+  table.header([*Hardware*], [*For this solver*]),
+  [NVIDIA GPU], [Best target. Most GPU MPM work uses it, and Fortran support is the most mature. Memory bandwidth matters most.],
+  [AMD GPU], [Possible, less mature for Fortran (#link("https://arxiv.org/abs/2408.07843")[2408.07843], abstract only).],
+  [Apple GPU], [Metal has no double precision. Fine for developing on the CPU cores.],
+  [TPU], [Poor fit: built for dense matrices, while MPM scatters to a grid; no Fortran route known. General knowledge.],
+  [CPU], [Right for 1D and small 2D.],
+)
+- Precision: JAX-MPM took 22 s in single and 98 s in double for 2.7 million particles and 1000 steps
+  (#link("https://arxiv.org/abs/2507.04192")[2507.04192], abstract). Buckland et al. (2024) gained only 24% from single. So keep `wp` switchable.
+- Buckland, Nguyen, de Vaucorbeil (2024), #link("https://doi.org/10.1007/s40571-024-00768-1")[10.1007/s40571-024-00768-1]: up to 85 times faster
+  on a GPU, but against _one_ CPU. Splitting particle and node structs into one array per quantity gave 37%, and splitting vectors and matrices into one
+  array per component gave 16% and 27% more. Taichi found the opposite for particles: see the next section.
+- LFortran 0.71, already installed, has `--gpu` (metal, cuda, cuda_cpu, hip) for `do concurrent`. Not tried.
+
+*What Taichi does for you* (Hu et al. 2019, #link("https://doi.org/10.1145/3355089.3356506")[10.1145/3355089.3356506], parts read): it separates the data
+layout from the computation, stores only active grid blocks, caches a block locally during P2G, and parallelizes automatically. Fortran compilers do not do
+the first three. #proposed Do by hand only what pays: sort particles by cell now and then, a safe parallel P2G, and later blocks of active nodes.
+
+*What usually limits extending MPM codes* (mostly general knowledge):
++ Choices multiply: basis, transfer, stress, phases and contact are mixed in one loop, so each new option touches all the others.
++ The number of nodes per particle is hard-coded. Ours is: every kernel uses `i` and `i+1`.
++ One velocity field is assumed, which blocks contact and pore water.
++ The time step is one closed routine, so nothing can be inserted. Ours is: `step_motion`.
++ Class hierarchies with one object per particle, which are hard to move to a GPU.
+- GeoTaichi (Shi et al. 2024, #link("https://doi.org/10.1016/j.cpc.2024.109219")[10.1016/j.cpc.2024.109219]) uses similar layers to ours: kernels, solvers that
+  combine them, and a user layer.
+
+*FEM and fluid coupling.* #insight Both need the same thing: a time step split into phases, so that another solver can read the grid velocity and add
+nodal force between "forces" and "grid update". Contact and drag go in the same place.
+- FEM: Singer et al. (2021) solve MPM and FEM separately and exchange motion and force at the interface
+  (#link("https://research.unipd.it/retrieve/6bf6e937-1f64-4678-9926-d2b0f7dff215/Singer_coupled2021.pdf")[PDF], search summary only). The PFFP is nearly rigid, so it does
+  not need FEM.
+- Fluid: Baumgarten, Couchman, Kamrin (2021) use finite volumes for the fluid and MPM for the sediment (#link("https://dspace.mit.edu/handle/1721.1/138830")[MIT],
+  search summary only). The fluid solver then replaces our water velocity field, and drag and porosity are exchanged at the grid.
+
+#question *Is thermal MPM worth it, since energy is not conserved well?*
+- #insight Two different energies. The _mechanical_ energy lost by PIC is a numerical error. _Heat_ is mapped like mass and momentum: with shape functions that sum
+  to one, a lumped grid and temperature _increments_ sent back to the particles, total heat is conserved exactly. Lost mechanical energy vanishes
+  unless it is counted; only plastic work and friction should become heat, never the PIC loss.
+- For the PFFP it is small: 1 MPa of plastic work per unit volume over $rho c approx 2.5 "MJ" \/ ("m"^3 "K")$ is about 0.4 K.
+- It matters for fast landslides, where a thin shear band heats and raises the pore pressure. There the band thickness depends on the grid, and
+  Pinyol et al. (#link("https://meetingorganizer.copernicus.org/EGU22/EGU22-7549.html")[EGU 2022 abstract]) set it as a material parameter.
+- #proposed Not now. It is one more scalar on the particles and grid, so nothing needs to be prepared.
+
+=== How Taichi and CB-Geo store their data <sec-layouts>
+
+#question What made MPM fast in Taichi: a hash map, a tree? What did CB-Geo use?
+
+*Taichi* (Hu et al. 2019, Section 6.1 and the data structure sections read). A shallow tree of fixed depth, not an octree:
+- _Grid:_ a dense array of pointers to small dense blocks (4 by 4 by 4 nodes in the scratchpad example). A block is allocated when a particle touches it. Inside
+  a block, one array per quantity.
+- _Particles:_ all quantities of one particle stored together (array of structures). Each block keeps a list of the particle _numbers_ inside it, so the particle
+  data itself is never sorted.
+- _Hash table:_ optional, only at the top level, for a domain without limits. A lookup is slow (they quote about 50 cycles), so it is not used per node.
+
+#table(
+  columns: (2.4fr, 1.6fr),
+  table.header([*Change (GPU)*], [*Effect*]),
+  [Work on a local copy of a block's nodes (scratchpad)], [P2G 2.54 times faster, G2P 2.73 times],
+  [Shift the particle blocks so each touches 8 grid blocks, not 27], [1.29 times],
+  [All compiler optimizations together], [7.24 ms to 3.15 ms per step],
+  [Best hand-written code (Gao et al. 2018, tuned further)], [3.85 ms],
+)
+
+*Particle layout* (their Table 2, time per step):
+#table(
+  columns: 3,
+  table.header([Layout], [Particles in order], [Particles shuffled]),
+  [One array per quantity], [3.52 ms], [21.23 ms],
+  [Each particle kept together], [3.15 ms], [4.28 ms],
+)
+- #insight The order of the particles in memory matters more than the layout. With one array per quantity, a shuffled particle needs a separate slow memory
+  access for each quantity. Kept together, one or two accesses fetch it all.
+- This corrects what Claude said earlier today. Buckland et al. (2024) did gain from splitting, in another code and test. So measure; do not assume.
+- #proposed Keep plain arrays, with vectors and tensors as `(component, np)`, for example `sig(6, np)`. Sort particles by cell now and then. Compare layouts
+  with shuffled and sorted particles in 2D.
+
+*CB-Geo* (Kumar et al. 2019, #link("https://arxiv.org/abs/1909.13380")[1909.13380], read; headers of `cb-geo/mpm` checked). Object-oriented C++:
+- Every particle, node and cell is an object, reached through a shared pointer. `Mesh` holds lists of them, and a particle points to its cell, the cell to its nodes.
+- A Robin Hood _hash map_ finds a particle or node from its number, for example to apply boundary conditions. It is not the grid.
+- Fixed-size matrices through C++ templates, so the compiler can unroll loops. Each node has a lock for parallel P2G. MPI across machines. The paper uses Intel TBB
+  for threads; the present code uses OpenMP.
+- Cells may be distorted, to follow terrain. Then finding a particle's cell needs a search and often an iteration; on our uniform grid it is one division.
+- Reported: 40 156 particles, 1000 steps, 59.3 s on 1 thread and 18.1 s on 16, so 3.3 times faster. No gain beyond 16.
+- #insight It was built to be modular and to run on clusters. Objects scattered in memory, behind pointers and locks, are hard to move to a GPU.
+
+=== Organising the files, and a plan for implicit solvers
+
+#question How should the source be organised once there is 1D, 2D plane, 2D axisymmetric and 3D? (User: leave it for now, but it must be planned.)
+
+- #insight Dimension need not multiply the files. On a uniform grid a 2D or 3D B-spline is a product of 1D ones, so the 1D functions are written once and
+  combined. Plane strain and axisymmetric share almost everything: axisymmetric adds the hoop strain, the hoop stress in the internal force, and volumes that
+  grow with the radius.
+- #proposed Folders by role, not by dimension (fpm finds modules in subfolders of `src/`):
+```
+src/core/      kinds, grid and particle types
+src/basis/     1D functions (linear, quadratic, cubic), and their products for 2D and 3D
+src/kernels/   to grid, forces, grid update, to particles, strain, water and drag
+src/stress/    elastic, hyperelastic, objective rates, link to critical-soil-models
+src/solvers/   explicit step, Newton loop, linear solvers
+src/models/    set-up helpers
+src/ref_1d/    today's simple 1D code, kept as the reference
+```
+- #proposed Move the files when 2D starts. Then moving and generalizing happen once.
+
+#question What is the plan for implicit solvers? Goal: recreate Chandra et al. (2024a, fluid; 2024b, free surface and seepage) in fortMPM.
+
+- #insight *Nearly all of it is 1D or 2D.* All five tests in 2024a are 2D. In 2024b the six flow tests are 1D or quasi-1D, two are 2D, and one is 3D. That one
+  has 30 625 nodes, 350 208 particles and steps of 0.002 s: 122 500 unknowns with three displacements and a pressure per node.
+- The particle-to-grid and grid-to-particle kernels are shared with the explicit code. The grid update is what becomes a loop.
+- What implicit needs from the design:
+  + Shape functions computed once per step and stored, since the particles do not move during the Newton loop.
+  + Trial stress and state, kept only when the loop has converged. The old values must survive until then.
+  + Material models that also return a stiffness. critical-soil-models has a continuum elastoplastic tangent; Newton converges faster with the consistent
+    (algorithmic) one.
+  + The linear solver behind one small routine, `solve(matrix, rhs, x)`, so that it can be swapped.
+- *Linear solver.* 1D: a banded direct solve. 2D: a sparse direct solve, or an iterative one. 3D: iterative with a good preconditioner. They use PETSc: flexible GMRES with a
+  block preconditioner (Jacobi for the pressure, algebraic multigrid for the displacement). #question PETSc or our own? PETSc has a Fortran interface, but whether LFortran
+  can compile against it is unknown (not tried).
+- What they combine, all needed to match them: quadratic B-splines with a correction at the walls, displacement and pressure as unknowns with Newmark time stepping,
+  pressure stabilization (VMS or PSPG), $delta$-correction against particle clumping, and FLIP, APIC or TPIC transfer.
+
+#proposed *Order:*
++ 1D, Newton loop: the vibrating bar with steps well above the explicit limit. Check that Newton's error falls quadratically.
++ 1D, pressure as an unknown: a still water column, then the six flow cases of 2024b, which have analytical solutions.
++ 2D fluid: rotating square patch, oscillating droplet, driven cavity, sloshing, dam break (2024a).
++ 2D porous: channel flow and dam break through a porous block (2024b).
++ 3D porous dam break (2024b), once the iterative solver works in 2D.
+
+- #insight The explicit path to the penetrometer does not wait for any of this. Both need the quadratic B-splines first.
+
+=== SPH instead of MPM for the PFFP?
+
+#question Would SPH be better for the PFFP, since it might make the water and solid solver easier? The outer boundaries can be far away in 3D. (Answer from general knowledge unless
+cited; SPH work on cone penetration was not searched.)
+
+- #proposed Stay with MPM. The hard part of this problem is stress and friction at the cone in a soil with history, and that is where SPH is weakest: its sums are
+  cut off at a surface, and it needs corrections against tensile instability.
+- #insight The PFFP is axisymmetric, so 2D is enough for a vertical impact. With 5 mm cells and soil 0.5 m in radius and 1 m deep: 20 000 cells and about 80 000
+  particles (4 per cell), against 6.3 million cells and 50 million particles (8 per cell) in 3D. Axisymmetric SPH is awkward near the axis, which is where the tip is.
+- MPM has been used for this: Zambrano-Cruzatty and Yerro (2020), free fall penetrometer,
+  #link("https://doi.org/10.1016/j.sandf.2020.04.002")[10.1016/j.sandf.2020.04.002]; Martinelli and Galavi (2022), cone in a centrifuge.
+- SPH does not remove the pore water problem: drag, two velocities and the small time step for stiff water are the same.
+- SPH is better for splashing water, craters and free surfaces, and has mature GPU codes. It suits the water side of the flume work.
+- Far boundaries still reflect waves. From 1 m away the echo returns after about 13 ms in soil at 150 m/s, and 1.3 ms in saturated soil at 1500 m/s, which is within the impact.
+  Absorbing boundaries help: Kurima, Chandra, Soga (2024), in Zotero, not read.
+
+=== The PFFP as a rigid body
+
+#decided (user) The PFFP is modelled as a rigid body, so that waves in the probe do not limit the explicit time step.
+
+- The step limit is $Delta t < h \/ c$ for the fastest wave. Without the steel, the soil sets it.
+#table(
+  columns: (1.5fr, 1fr, 1.4fr),
+  table.header([*Fastest wave*], [*$c$ (m/s)*], [*$h \/ c$ for $h = 5$ mm*]),
+  [Steel], [about 5900], [0.8 µs],
+  [Saturated soil], [about 1600], [3 µs],
+  [Dry sand], [about 150], [33 µs],
+)
+- #insight So the step grows about 40 times in dry sand, but only about 4 times in saturated soil, where the pore water takes over as the limit. (Typical wave speeds, general knowledge.)
+- *It has been done:* Zambrano-Cruzatty and Yerro (2020), #link("https://doi.org/10.1016/j.sandf.2020.04.002")[10.1016/j.sandf.2020.04.002], Sections 4.1 and 5.1 read, dry sand. Computing time
+  fell by 57%, from 14 h to 6 h, against a _soft_ elastic probe ($E = 20$ MPa). The deceleration curve also lost the oscillations of the vibrating probe.
+- *Their algorithm*, for vertical motion:
+  + Add up the forces from the soil on all contact nodes.
+  + $a = (m g + t - sum f_"soil") \/ m$, one acceleration for the whole body ($t$ is any other load).
+  + Update its velocity, and give that velocity to every node of the body.
+  + Apply contact and friction with the body's velocity prescribed (Bardenhagen et al. 2001).
+- #insight The PFFP measures its own deceleration, so $a$ can be compared directly with the accelerometer data.
+- #proposed A type `rigid_body`: mass, position, velocity, and shape as a formula for the distance to the surface. No particles are needed inside. Vertical motion only at first; rotation
+  adds a moment of inertia and an angular velocity, for tilted impacts in 3D.
+- *Checks:* free fall with no contact; momentum lost by the body equals momentum gained by the soil (without gravity); then the 1D block on an elastic column, with stress $rho c v$ at first contact.
+- A stiff penalty contact would bring back a small time step. The contact method above has no such spring.
+
+#question *What stress does the soil feel when a heavy block lands on it at speed $v$?*
+
+*Answer given, correct:* the wave has reached a depth $c Delta t$. The soil at the surface moves with the block, otherwise they would overlap. That speed is slightly below the
+initial one, since the soil slows the block.
+- *Review, last step added:* per unit area the moving mass is $rho c Delta t$ and its momentum $rho c Delta t thin v$. Stress is momentum per unit time and area, so $sigma = rho c v$.
+- With no gravity and no reflected wave yet, a block of mass $m$ on an area $A$ slows as $v(t) = v_0 e^(-rho c A t \/ m)$. This is the exact solution for the 1D contact test.
+- In 1D the wave cannot spread. Under a cone it spreads and the contact area grows gradually, so the real stress is lower.
+
+=== Prescribed motion with a rigid piston: the 2026 MPM Workshop challenge <sec-piston>
+
+#question How should a prescribed displacement be applied? (User: a rigid body hitting an elastic one should cause a stress oscillation, so what is a better way?)
+
+*The problem* (#link("https://www.mpmworkshop.com/2026-challenge-problems")[MPM Workshop 2026], second challenge). Elastic bar, $L = 0.1$ m, $rho = 1000$, constrained modulus $4000$ Pa,
+cells of 0.01 m, 2 CPDI particles per cell. A rigid piston moves down at 0.001 m/s for 10 s, to 10% strain. The particle next to the piston ends at $-229$ Pa and the next two at about
+$-593$, where $-400$ is expected. The mean stress is about 5% too high.
+
+- #insight *It is not a wave.* The piston does cause one, but its stress is $rho c v = 1000 dot 2 dot 0.001 = 2$ Pa. A wave crosses the bar in 0.05 s, so the 10 s test is almost static. The error is a
+  hundred times larger and fixed in space.
+- *Cause:* contact applied at the nodes. Every node the piston touches gets the piston's velocity, also the first node inside the bar. If all nodes of a cell move together, the cell cannot strain, so the
+  nearest particle is under-loaded. The next cell must take up the missing strain, so it is over-loaded.
+- *The 5% at the end:* a hypoelastic model adds up strain increments, giving $4000 ln(0.9) = -421$ Pa, not $-400$. That matches the end of their curve. The expected line should be the logarithmic one.
+
+*Test* (throwaway Python script, 1D, GIMP functions, MUSL; not in the repository). Stress of the four particles nearest the piston at 10% strain, 10 cells, and the worst error of any particle at
+any time between 2% and 10% strain:
+#table(
+  columns: (2.2fr, 2.2fr, 1fr),
+  table.header([*How the piston is applied*], [*Stress (Pa)*], [*Worst error*]),
+  [At every node it touches (as in the challenge)], [$-228, -588, -594, -338$], [100%],
+  [One condition at the real surface], [$-421, -422, -422, -422$], [1.8%],
+  [Grid that moves with the piston], [$-421, -422, -422, -422$], [1.8%],
+)
+- The first row reproduces their pattern. With 40 cells it is still 73% wrong, and the other two stay below about 3%. Part of what remains is probably the real 2 Pa wave, which is 2.5% of the stress at 2% strain.
+- *Surface condition.* With the piston surface at $x_s$, require $sum_i N_i (x_s) v_i = v_"piston"$ instead of $v_i = v_"piston"$ at each node. Correct the trial velocities with
+  $ v_i <- v_i + (N_i)/(m_i) (v_"piston" - sum_j N_j v_j) / (sum_j N_j^2 \/ m_j) $
+  Each node gets a share of one force, applied at $x_s$. The total is the reaction on the piston.
+- #insight The same error would hit the PFFP: the soil next to the cone would have the wrong stress, exactly where it matters. So contact should use the real surface.
+- *Limits.* Tested only in 1D, with the bar stuck to the piston. For impact it must also allow separation and, in 2D, sliding with friction. In 2D many surface points act at once, and too many of them
+  can lock the soil. A penalty version of such conditions for implicit MPM is in a paper by Chandra, Singer, Teschemacher, Wuechner and Larese (title seen only).
+- A real oscillation from a sudden start can be reduced by ramping the piston velocity up smoothly.
+- #proposed Use this as the first test of the contact code in fortMPM. It can also be an answer to the challenge.
+
+#question *Does the surface condition need a Newton solve or an optimization?* (user)
+- No iteration for one surface point: the condition is linear in the nodal velocities, so the formula above solves it exactly.
+- #insight It _is_ the solution of an optimization: the smallest change in velocity, weighted by nodal mass, that satisfies the condition. That is why light nodes change most.
+- If the cone is free to slow down, its mass $M$ joins in. The impulse is $J = (v_"cone" - sum_i N_i v_i) \/ (sum_i N_i^2 \/ m_i + 1 \/ M)$. The nodes get $+N_i J \/ m_i$ and the cone $-J \/ M$, so
+  momentum is conserved. For a heavy cone, $1 \/ M arrow 0$ gives the earlier formula.
+- Several surface points that share nodes: a small linear system. Separation ("push, never pull") and friction add inequalities, solved with a few passes over the points.
+- Implicit: the condition becomes extra equations inside the Newton loop that is there anyway.
+
+=== Surface contact in 2D and 3D: cost, comparison, and who has done it
+
+#question *How does it work in 2D and 3D, what does it cost, how does it compare with normal MPM contact, and why has nobody done it?* (user)
+- *It is not new.* Conditions at a surface that cuts through cells, all for implicit MPM: Cortis et al. (2018, #link("https://doi.org/10.1002/nme.5606")[10.1002/nme.5606], search summary only);
+  Chandra et al. (2021, penalty at boundary particles, with slip and release, #link("https://doi.org/10.1007/s11440-020-01123-3")[10.1007/s11440-020-01123-3], abstract and excerpts);
+  Singer et al. (2023, Lagrange multipliers, #link("https://doi.org/10.1007/s00466-023-02412-w")[10.1007/s00466-023-02412-w], abstract only).
+- *Closest to the PFFP:* Bird et al. (2024, #link("https://arxiv.org/abs/2412.01565")[arXiv 2412.01565], abstract, introduction and conclusion): 3D, dynamic, moving rigid body, friction, penalty at the corners of the GIMP
+  domains, implicit. Compared with centrifuge tests of a cone and a plough. They report that the correct stress at the contact boundary is only obtained when contact is applied consistently.
+- *2D and 3D:* points on the cone surface, each with a normal $bold(n)$. Only the normal velocity is constrained, and only when it is a push. The tangential impulse is limited to $mu$ times the normal one.
+  Neighbouring points share nodes, so make several passes over them.
+- *Cost, estimate, not measured* (5 mm cells, probe 9 cm across, 0.3 m of contact, 2 points per cell and direction): 2D axisymmetric about 120 points against 80 000 particles; 3D about 13 000 against 50 million.
+  With 10 passes that is about 1.5% and 0.3% as many point visits as particles. On a GPU the passes need colouring or averaging, so the real cost can be higher.
+- *Not tested:* the explicit impulse version with many points, friction or a cone. Too many points per cell may lock the soil.

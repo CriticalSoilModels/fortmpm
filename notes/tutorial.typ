@@ -28,18 +28,41 @@ users. Entries are tagged:
 
 == Roadmap
 
-+ *The physics.* The 1D momentum equation and its weak form, where every MPM formula comes
-  from.
-+ *Grid and shape functions.* Linear hat functions and their gradients.
-+ *Particle-to-grid (P2G).* Mapping mass and momentum to the grid, then checking that total
-  mass and momentum are conserved.
-+ *Internal force and the grid update.*
-+ *Grid-to-particle (G2P) and the particle update.* Velocity, position, strain and stress.
-+ *Verification.* The vibrating elastic bar: compare against the exact solution and check that
-  the error drops at the expected rate as the grid is refined.
+Updated 2026-12-22. The original plan (physics, shape functions, P2G, force, G2P, bar) is done.
 
-Julia concepts come in as they are needed: arrays, structs, functions, testing, then type
-parameters and multiple dispatch.
+*A. 1D core*
++ Done: linear shape functions, P2G, internal force, grid update, G2P; USL and MUSL; PIC, FLIP, blend; vibrating bar
+  with an energy budget.
++ Done (2026-12-24): large-amplitude bar, to see cell crossing.
++ Done (2026-12-24): convergence check against the exact solution as the grid is refined. Second order in the tip
+  displacement without crossings, no convergence with them.
++ USF, for completeness.
+
+*B. Main path to the PFFP impact*
++ Quadratic B-splines in 1D (IGA-MPM in 1D), then cubic. Variable number of nodes per particle.
++ Gravity and a soil column, with critical-soil-models for the stress.
++ *Contact in 1D:* a rigid block dropped on an elastic column, on a fixed grid. Compare contact at the nodes with contact at
+  the real surface (@sec-piston). Checks: the piston bar, then stress $rho c v$ at contact and the block's exact slowing.
++ Saturated column: two-phase velocity-velocity, only the drag implicit. Consolidation and a pressure wave.
++ *Objective stress rate* before any 2D rotation: Jaumann first (the usual choice in geotechnical MPM codes), with a
+  rigid-rotation test (a stressed block spun by 90 degrees must keep its stress invariants). Not needed in 1D, where
+  nothing rotates.
++ 2D axisymmetric dry sand impact against Albatal's chamber test, with strain smoothing, the PFFP as a rigid body
+  and frictional contact on a fixed uniform grid (no moving mesh).
++ Saturated impact.
++ Multipatch IGA only if needed.
+
+*C. Variants, for understanding:* total Lagrangian, GIMP, APIC then XPIC, first-order DGMPM; later NURBS, CPDI,
+MLS-MPM.
+
+*D. Water and sediment:* weakly compressible water, then fractional step or mixed if needed; flume-scale waves and
+sediment as a 2D slice against flume tests; bed consolidation for soft mud.
+
+*Implicit (added 2026-12-24):* goal, recreate Chandra et al. (2024a, b). Newton loop in 1D, then displacement-pressure in 1D, 2D fluid, 2D
+porous, and one 3D test. Order and reasons in @ch-discussion.
+
+*E. Performance, after the physics:* parallel P2G (colouring or per-thread grids), one fused G2P loop, GPU through
+`do concurrent`, serial code kept as the reference.
 
 == Warm-up questions
 
@@ -651,7 +674,7 @@ Written by the user. All 27 tests pass with LFortran 0.71 (strict flags) and gfo
 wrong (it passed the one-particle tests but failed the many-particle ones); the user fixed it without being shown
 the answer.
 - `vp = 0.0_wp` at the top of `pic_velocity` is not needed: every entry is set in the loop.
-- Naming: here `i` is the particle and `node_id` the cell, while P2G and the internal force use `p_i` and `i`. Pick one.
+- Naming: here `i` is the particle and `node_id` the cell, while P2G and the internal force use `p_i` and `i`. Pick one. (Done 2026-12-25: `p_i` and `n_id` everywhere, see @ch-naming.)
 
 *S5.1 parts 3 and 4, answered (2026-12-21):* stress increment $E thin Delta epsilon$, correct. The user skipped the
 arithmetic ($x = 0.4$, $Delta epsilon = 0.2$, $Delta sigma = 20$; these are in the tests).
@@ -773,3 +796,181 @@ there. It is exact only when the boundary lies on grid nodes (lines in 2D).
 - #insight If the boundary is not on the grid, or moves through it, as a penetrometer does, the usual options are:
   move the grid with the body (the moving mesh in Anura3D, the moving patch of Alsardi et al.); a contact algorithm
   between two bodies on the grid; or weak conditions at the particles or boundary points (penalty, Nitsche).
+
+=== 1D wrappers, external force and free fall (added by Claude at the user's request, 2026-12-24)
+
+- `src/mpm_model_1d.f90`: `create_grid`, `create_particles` and `step_motion`, so that an example holds only what is
+  specific to it. The stress update stays in the example. `example/vibrating_bar_wrapped.f90` gives the same CSV as
+  `vibrating_bar.f90`, byte for byte.
+- `external_force` maps `particles%f_ext` to the nodes, $f_i^"ext" = sum_p N_i (x_p) f_p$. Zero unless set.
+- `example/free_fall.f90`: a block falling under gravity, with an animation. The strain stays at round-off ($4 times
+  10^(-16)$). It falls too far by $g t Delta t \/ 2$, because each move uses the velocity at the end of the step.
+
+=== Step 7: the large-amplitude bar (set 2026-12-24)
+
+`example/large_bar.f90`: the vibrating bar with a larger $v_0$, so that particles cross cells. Setup, time loop, `cell_of`
+and the crossing count were left for the user. 10 cells, `ppc` $= 2$, MUSL with FLIP, 3.25 periods, $0.5 h\/c$.
+
+#question *S7.1: at what $v_0$ does the first particle cross, and which one is it?*
+
+*Answer given, correct:* particles start $0.025$ from a cell edge; the one at the end of the bar crosses first;
+$v_0 = 0.3925$ from $(v_0 \/ 15.7) sin(pi L \/ (2 L)) = 0.025$.
+- *Review.* The last particle is at $0.975$, not at $L$, which gives $0.3930$: no difference in practice. The code
+  agrees: no crossings at $v_0 = 0.38$, 9 at $0.40$.
+- #insight In general a particle starts $h \/ (2 "ppc")$ from an edge, so crossing starts near
+  $ v_0^"crit" approx (omega h) / (2 "ppc"). $
+
+==== Code review: `large_bar` (2026-12-24)
+
+Written by the user. The set-up and the time loop were right on the first try.
+- #confusion `cell_of` first returned `grid%x0 + (i-1)*grid%h`: the _position_ of the left node, cut to an integer,
+  instead of the cell number `i`. It gave 0 for every particle. At $v_0 = 0.1$ the output looked perfect, because the
+  right number of crossings there is 0. At $0.5$ it counted 7 instead of 41. Fixed by the user.
+- #insight A check whose right answer is 0 cannot tell working code from code that never counts. Test a case
+  with a nonzero answer too.
+- Comparing arrays: `count(cell /= cell_old)`. The user saw that updating `cell_old` before the comparison would
+  always give 0.
+
+==== Particles per cell
+
+*Observed by the user:* the answer is worst for a medium `ppc`, and gets close to the theory again for a very large
+one. *The user's explanation, correct:* the crossing particles are outweighed by all the others.
+
+Run at $v_0 = 0.5$, 10 cells. Tip error is the largest over the run, in % of the exact amplitude. Stress error is the rms at the
+end, in % of the peak stress:
+#table(
+  columns: 4,
+  table.header([ppc], [Crossings], [Tip error], [Stress error]),
+  [1], [0], [9.0], [4.1],
+  [2], [41], [37.4], [27.0],
+  [3], [83], [28.1], [35.4],
+  [4], [99], [23.6], [26.5],
+  [8], [195], [14.3], [18.7],
+  [16], [422], [9.6], [9.2],
+  [32], [841], [7.6], [7.0],
+  [128], [3381], [7.4], [2.3],
+)
+- #insight One particle's force on a node is $V_p sigma \/ h = sigma \/ "ppc"$, since $V_p = h \/ "ppc"$. That is
+  what flips sign when it crosses, so more particles make each crossing milder.
+- #insight The number of crossings does not measure the damage: 80 times more crossings, 5 times less tip error.
+- One particle per cell looks good only because nothing crosses: it starts at mid-cell, so $v_0^"crit" approx 0.79$.
+- The tip error levels off at about 7.4%, similar to the 5 to 7% at $v_0 = 0.1$ without crossings. That part is not
+  a crossing error.
+
+==== Refining the grid
+
+#question *S7.2: with `ppc` $= 2$, does a finer grid make the answer better or worse?*
+
+*Answer given, correct:* better in some cases and worse in others, because more cells mean more crossings and a
+lower $v_0$ at which they start.
+
+Largest tip error, in % of the exact amplitude. Bold where particles crossed cells:
+#table(
+  columns: 5,
+  table.header([Cells], [$v_0^"crit"$], [$v_0 = 0.04$], [$v_0 = 0.1$], [$v_0 = 0.5$]),
+  [10], [0.39], [5.85], [5.93], [*37.4*],
+  [20], [0.20], [1.47], [1.52], [*34.2*],
+  [40], [0.10], [0.37], [*3.3*], [*135.6*],
+  [80], [0.05], [0.14], [*25.3*], [*241.3*],
+)
+- #insight Without crossings the error drops by about 4 when $h$ is halved: second order (a little less at 80 cells).
+- #insight The false force of a crossing, about $sigma \/ "ppc"$, does not depend on $h$. The nodal mass, about
+  $rho h$, does. So the false acceleration is about $sigma \/ ("ppc" rho h)$ and doubles when $h$ is halved.
+  *Linear MPM with a fixed `ppc` does not converge once particles cross cells.*
+- More particles help, but 32 per direction is over 32,000 per cell in 3D. The soil near a penetrometer tip moves
+  through many cells, so crossings cannot be avoided there. Hence B-splines next.
+- The exact solution is for small strain. The largest strain is $v_0 \/ c$: 5% at $v_0 = 0.5$, and 10% at $1.0$, where the
+  comparison is less fair.
+
+#question *S7.3: a particle moves a tiny distance across a cell edge. How much does its force on a node change with linear functions
+and with quadratic B-splines, and does that remove all of the error?*
+
+*Answer given, correct:* a derivative that varies linearly reduces the error, but some remains from the imbalance in
+the particles' mass or volume and stress. Even a bar in uniform stress would still have errors, only smaller and less
+jarring.
+- *Review.* With linear functions the force jumps by $2 V_p sigma \/ h$ at the node, however small the move. With
+  quadratic B-splines the gradient changes at a rate of at most $2 \/ h^2$, so a move $delta$ changes the force by at most
+  $2 V_p sigma delta \/ h^2$, which goes to zero with $delta$.
+- What remains is the integration error: the particles are the integration points, and once they are unevenly spaced
+  the sum no longer gives $integral partial_x N_i dif x = 0$ exactly. So a uniform stress still gives small false forces.
+
+*Next:* quadratic B-splines in 1D, rerunning the two tables above to compare.
+
+== Step 8: quadratic B-splines <sec-step8>
+
+#question *S8.1: when the refinement table is rerun with quadratic B-splines, what happens to the 25.3% (80 cells, $v_0 = 0.1$)?*
+
+*Prediction (user, 2026-12-24, before any code):* it shrinks a lot but does not disappear, since there are other errors. Crossing a node
+changes the gradient linearly instead of as a step. _To be scored after the run._
+
+#question *S8.2: do particles get out of order in memory?*
+
+*Answer given, correct:* not in 1D, unless an instability launches a particle. In 2D yes, since particles can rotate.
+- *Review.* In 1D a swap needs $Delta t thin partial v \/ partial x < -1$. In 2D a rigid rotation keeps neighbours together; shear is what mixes them.
+
+*Exercise S8.3 (done 2026-12-25):* `quadratic_shape_functions` in `src/mpm_shape.f90`, away from the walls. The function of one node, with $d$ the distance to it
+divided by $h$:
+$ N(d) = cases(3/4 - d^2 & "if" |d| <= 1/2, 1/2 (3/2 - |d|)^2 & "if" 1/2 < |d| <= 3/2, 0 & "otherwise") $
+
+*By hand, $x = 2.25$, node 1 at $x = 0$, $h = 1$.* _Answer given, correct:_ the nearest node is 3, the first is $i = 2$, and the shape functions of nodes 2, 3 and 4 are
+0.03125, 0.6875 and 0.28125.
+- *Review.* They add up to 1 and give back the position: $0.03125 dot 1 + 0.6875 dot 2 + 0.28125 dot 3 = 2.25$.
+
+=== Quadratic B-splines, written up (2026-12-25)
+
+*Why.* The gradient of a linear shape function jumps at a node, so a particle that crosses it causes a sudden false force. A quadratic B-spline has a continuous gradient.
+Each particle feels three nodes instead of two: the nearest one and its two neighbours.
+
+#let bspline(d) = { let a = calc.abs(d); if a <= 0.5 { 0.75 - a * a } else if a <= 1.5 { 0.5 * calc.pow(1.5 - a, 2) } else { 0 } }
+#let sx(x) = (x + 0.6) * 75pt
+#let sy(n) = 95pt - n * 110pt
+#figure(
+  box(width: 400pt, height: 125pt, {
+    place(line(start: (sx(-0.5), sy(0)), end: (sx(4.6), sy(0)), stroke: 0.6pt + gray))
+    for (x, col) in ((1, blue), (2, black), (3, orange)) {
+      let n = 60
+      for k in range(n) {
+        let a = x - 1.5 + 3 * k / n
+        let b = x - 1.5 + 3 * (k + 1) / n
+        place(line(start: (sx(a), sy(bspline(a - x))), end: (sx(b), sy(bspline(b - x))), stroke: 1.2pt + col))
+      }
+      place(dx: sx(2.25) - 2.5pt, dy: sy(bspline(2.25 - x)) - 2.5pt, circle(radius: 2.5pt, fill: col))
+    }
+    place(line(start: (sx(2.25), sy(0)), end: (sx(2.25), sy(0.8)), stroke: (paint: gray, dash: "dashed", thickness: 0.6pt)))
+    place(dx: sx(2.25) + 3pt, dy: sy(0.84), text(8pt)[$x_p = 2.25$])
+    for k in range(5) {
+      place(line(start: (sx(k), sy(0) - 2pt), end: (sx(k), sy(0) + 2pt), stroke: 0.6pt))
+      place(dx: sx(k) - 20pt, dy: sy(0) + 6pt, box(width: 40pt, align(center, text(8pt)[node #(k + 1)\ $x = #k$])))
+    }
+  }),
+  caption: [Shape functions of nodes 2, 3 and 4. The dots are the values the particle at $x = 2.25$ gets.],
+)
+
+*Which nodes.* Node IDs start at 1, but spaces are counted from 0, like fence posts and the gaps between them.
+#table(
+  columns: (2.2fr, 2.4fr, 1fr),
+  table.header([*Quantity*], [*Formula*], [*At $x = 2.25$*]),
+  [Spaces from node 1 to the nearest node], [$n = "nint"((x_p - x_0) \/ h)$], [2],
+  [ID of the nearest (middle) node], [$n + 1$], [3],
+  [ID of the furthest left node, $i$], [$(n + 1) - 1 = n$], [2],
+)
+- #confusion Is $i$ a node ID or a number of spaces, and should it be one less than the test expects? $i$ is the _ID_ of the furthest left node. It has the same value as the number of spaces
+  because the $+1$ and the $-1$ cancel. The test was right.
+- The middle node has ID $i + 1$, so it is at $x_0 + i h$.
+
+*One variable for all three.* With $r = (x_p - x_"middle") \/ h$, between $-1\/2$ and $1\/2$, the distances to the left, middle and right nodes are $1 + r$, $|r|$ and $1 - r$. Putting them into $N(d)$:
+$ N_i = 1/2 (1/2 - r)^2, quad N_(i+1) = 3/4 - r^2, quad N_(i+2) = 1/2 (1/2 + r)^2 $
+- #insight Each node always uses the same piece of $N(d)$, so no `if` is needed.
+- At $r = 1\/4$: $1\/32$, $22\/32$ and $9\/32$, as found by hand.
+- Exactly on a node, that node gets only $3\/4$ and its neighbours $1\/8$ each. This matters at a wall: fixing the wall node alone does not stop the material there.
+
+*Status.*
+- Done (user, 2026-12-25): shape functions and gradients. All 47 tests pass with LFortran and gfortran, including the identities at 1000 random points and the "no jump" test.
+- Gradients, by the chain rule with $dif r \/ dif x = 1 \/ h$: $(r - 1\/2) \/ h$, $-2 r \/ h$ and $(r + 1\/2) \/ h$. They add up to 0.
+- At $x = 2.5$, where the nearest node changes, nodes 3 and 4 have gradients $-1$ and $1$ on both sides and the others 0: no jump.
+- #todo Walls. #proposed Ghost nodes outside the wall, so that these functions stay the same everywhere.
+
+*Exercise S8.4 (done 2026-12-25):* `shape_functions` in `src/mpm_shape.f90`, which picks linear or quadratic, then `particles_to_grid` in `src/mpm_transfer.f90` for any number of nodes.
+Written by the user with array slices instead of a loop, `grid_mass(n_id:n_id_right)` with `shp(1:n_shp)`.
+- *Review.* The momentum line first missed the factor `vp(p_i)`; ten tests caught it. Fixed, all 50 pass.
+- Next: the other six kernels, then the walls.
