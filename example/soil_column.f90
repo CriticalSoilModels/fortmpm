@@ -16,10 +16,10 @@ program soil_column
    ! How the run starts
    character(*), parameter :: start = "sudden"            ! k0 or sudden
 
-   ! Soil. SI units: m, kg, s, Pa
+   ! Soil. Units: m, s, t, kN, kPa
    real(wp), parameter :: gravity = 9.81_wp           ! m/s2
-   real(wp), parameter :: rho = 1800.0_wp             ! density, kg/m3
-   real(wp), parameter :: modulus = 20.0e6_wp         ! constrained (oedometric) modulus: no sideways strain in 1D
+   real(wp), parameter :: rho = 1.8_wp                ! density, t/m3
+   real(wp), parameter :: modulus = 20.0e3_wp         ! constrained (oedometric) modulus, kPa: no sideways strain in 1D
    real(wp), parameter :: poisson = 0.3_wp            ! Poisson's ratio
    real(wp), parameter :: shear_modulus = modulus*(1 - 2*poisson)/(2*(1 - poisson))
    real(wp), parameter :: k0 = poisson/(1 - poisson)  ! sideways stress / vertical stress, elastic without sideways strain
@@ -91,8 +91,8 @@ program soil_column
 
    ! ---- Results ------------------------------------------------------------------------------
    print '(a, a, a, i0)',  "start = ", start, ", steps = ", n_steps
-   print '(a, f10.3, a)',  "static stress at the lowest particle: ", sig_static(1)/1000, " kPa"
-   print '(a, f10.3, a)',  "largest compression there:            ", minval(sig_base)/1000, " kPa"
+   print '(a, f10.3, a)',  "static stress at the lowest particle: ", sig_static(1), " kPa"
+   print '(a, f10.3, a)',  "largest compression there:            ", minval(sig_base), " kPa"
    print '(a, f10.3, a)',  "largest settlement of the top:        ", -1000*minval(top_disp), " mm"
    print '(a, es10.3, a)', "largest particle speed:               ", maxval(v_max), " m/s"
    call make_plots()
@@ -127,12 +127,12 @@ contains
 
       call execute_command_line("mkdir -p "//folder)
       call figure()
-      call plot(time, sig_base/1000, "b-", label="MPM")
-      call plot([0.0_wp, time(n_steps)], [sig_static(1), sig_static(1)]/1000, "k--", label="at rest")
+      call plot(time, sig_base, "b-", label="MPM")
+      call plot([0.0_wp, time(n_steps)], [sig_static(1), sig_static(1)], "k--", label="at rest")
       call xlabel("time (s)")
       call ylabel("stress (kPa)")
       call title("Stress of the lowest particle, start = "//start)
-      call ylim(2.4_wp*sig_static(1)/1000, 0.4_wp*abs(sig_static(1))/1000)
+      call ylim(2.4_wp*sig_static(1), 0.4_wp*abs(sig_static(1)))
       call legend()
       call plot_grid(.true.)
       call savefig(folder//"base_stress.png")
@@ -150,9 +150,9 @@ contains
       do frame = 0, n_frames
          k = nint(real(frame, wp)*n_steps/n_frames)
          call clf()
-         call plot(sig_static/1000, soil%x_start, "k-", label="at rest")
-         call plot(sig_history(:, k)/1000, soil%x_start, "bo", label="MPM particles")
-         call xlim(2.4_wp*sig_static(1)/1000, 0.4_wp*abs(sig_static(1))/1000)
+         call plot(sig_static, soil%x_start, "k-", label="at rest")
+         call plot(sig_history(:, k), soil%x_start, "bo", label="MPM particles")
+         call xlim(2.4_wp*sig_static(1), 0.4_wp*abs(sig_static(1)))
          call ylim(0.0_wp, height)
          call xlabel("stress (kPa)")
          call ylabel("height above the base (m)")

@@ -11,6 +11,19 @@ The code is general: material models plug in through the stress update, which on
 1D, linear shape functions, USL and MUSL, PIC, FLIP or a blend. Verified on a vibrating bar against the exact
 solution, with an energy budget.
 
+## Units
+
+fortMPM uses m, s, t, kN and kPa. They are consistent: 1 t x 1 m/s2 = 1 kN.
+
+| Quantity | Unit | Example |
+|---|---|---|
+| Stress, modulus | kPa | 20 MPa is 20000 |
+| Density | **t/m3** | soil 1.8, water 1.0; not kg/m3 |
+| Gravity | m/s2 | 9.81 |
+
+The solver itself has no units built in, but some constants in critical-soil-models assume kPa. The bar examples use
+made-up numbers without units.
+
 ## Build and test
 
 [pixi](https://pixi.sh) installs the tools, for Linux. [critical-soil-models](https://github.com/CriticalSoilModels/critical-soil-models)

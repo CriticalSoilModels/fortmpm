@@ -12,7 +12,8 @@ program free_fall
    implicit none
 
    ! Material and block. x is the height above the bottom of the grid.
-   real(wp), parameter :: young = 1.0e6_wp, rho = 1000.0_wp, g = 9.81_wp
+   ! Units: m, s, t, kN, kPa
+   real(wp), parameter :: young = 1.0e3_wp, rho = 1.0_wp, g = 9.81_wp
    real(wp), parameter :: block_length = 1.0_wp
    real(wp), parameter :: start_gap = 5.0_wp         ! height of the bottom of the block at the start
    real(wp), parameter :: fall = 4.5_wp              ! how far it falls; it must stay on the grid
