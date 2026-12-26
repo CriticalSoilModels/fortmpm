@@ -1110,3 +1110,16 @@ Vertical direction $v$, both sideways directions $h$. Two facts: Hooke's law, an
 - The yielding column also settles 11% more. Without plastic volume change its modulus drops from 20 to $9 K \/ 5 = 18$ MPa, with $K$ the bulk modulus, which predicts 11%.
 - Sudden gravity gives the same ratios on the first swing (peak 340 kPa).
 - #todo *Tension.* On the way back up, particles near the top are pulled apart. The soil has almost no strength there, and the stress update fails (hundreds of times; reported by the status codes). Fails less with more cohesion. A tension cut-off, or stress set to zero when particles separate, would be the proper fix. Put off for now (2026-12-26, user). Written out in the theory manual of critical-soil-models, "Tension cut-off".
+
+=== Does the column stay at rest from a $K_0$ start? (2026-12-26)
+
+*Question* (user). With a $K_0$ start, does the column still vibrate? Run for 20 periods, 2 particles per cell, FLIP, no damping:
+#table(
+  columns: 4,
+  table.header([*Basis*], [*Largest speed*], [*Largest error, base*], [*Top particle*]),
+  [Linear], [$5 times 10^(-15)$ m/s], [$7 times 10^(-13)$ kPa], [none],
+  [Quadratic], [$5.3 times 10^(-3)$ m/s], [0.58 kPa of 174], [2.0 kPa, 0.04 mm],
+)
+- Mohr--Coulomb ($c = 0.1$ kPa) gives the same, starting from the elastic $K_0 = 0.43$ or Jaky's 0.5: nothing yields.
+- #insight The quadratic column starts slightly out of balance, only at the nodes next to the free surface and the wall. The particles do not integrate the quadratic shape functions exactly there. Calculated separately, the imbalance drops 4 times each time the particles per cell are doubled. Without damping the vibration does not die out.
+- For comparison, sudden gravity gives 0.88 m/s and 88 mm.
