@@ -63,7 +63,8 @@ The examples are grouped by what they test. The names are enough to run them, wi
 LFortran must be a development build newer than 0.71.0, in `~/opt/lfortran/current` or the folder in `LFORTRAN_HOME`.
 Without it, use gfortran: `pixi run test-gfortran` and `pixi run example-gfortran NAME`.
 
-The stress update runs in parallel with OpenMP; `OMP_NUM_THREADS` sets the number of threads.
+The stress update is a `do concurrent` loop. LFortran runs it in parallel, and `OMP_NUM_THREADS` sets the number of
+threads. gfortran 15.2 runs it on one thread.
 
 ## Notes
 

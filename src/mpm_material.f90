@@ -83,16 +83,14 @@ contains
       allocate(code(size(sig, 2)), source=CSM_OK)
 
       do m = 1, size(materials)
-         ! Parallel when compiled with OpenMP: each particle only changes its own stress and state
-         ! Shared out 64 particles at a time, because particles that yield take longer than elastic ones
-         !$omp parallel do default(shared) private(i, p_i) schedule(dynamic, 64)
-         do i = 1, size(materials(m)%p_id)
+         ! The particles are independent: each one only changes its own stress and state, so the compiler may run them in
+         ! any order or in parallel. This needs integrate_stress to be pure
+         do concurrent (i = 1:size(materials(m)%p_id)) local(p_i)
             p_i = materials(m)%p_id(i)
 
             ! Stress and strain are stored for all the particles (column p_i), the state only for this material's (column i)
             call integrate_stress(materials(m)%model, sig(:, p_i), materials(m)%state(:, i), deps(:, p_i), method, iparams, code(p_i))
          end do
-         !$omp end parallel do
       end do
 
       if (present(codes)) codes = code
