@@ -7,8 +7,8 @@
 ! The soil is a model from critical-soil-models, linear elastic for now. The exact stress is for small strain.
 program soil_column
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, create_grid, create_particles, &
-                      step_motion, material_t, create_material, assign_particles, update_stress
-   use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER, status_message, CSM_OK
+                      step_motion, material_t, create_material, assign_particles, update_stress, mpm_status_t
+   use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
    use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure, clf, xlim, ylim, &
                        add_frame, save_animation
    implicit none
@@ -47,7 +47,7 @@ program soil_column
    real(wp), allocatable :: time(:), sig_base(:), top_disp(:), v_max(:)
    real(wp), allocatable :: sig_history(:,:)          ! stress of every particle at every step
 
-   integer, allocatable :: status(:)                  ! stress update of each particle: CSM_OK, or why it failed
+   type(mpm_status_t) :: status                       ! of the stress update
    integer  :: n_failed = 0                           ! failed updates in the whole run
 
    real(wp) :: c, period, dt
@@ -67,7 +67,7 @@ program soil_column
    call create_material(materials(1), linear_elastic_model(G=shear_modulus, nu=poisson))
    call assign_particles(materials, soil%mat)
 
-   allocate(depth(soil%np), sig_static(soil%np), status(soil%np))
+   allocate(depth(soil%np), sig_static(soil%np))
    call set_gravity()
    call set_static_stress()
    select case (start)
@@ -120,14 +120,10 @@ contains
       !! Counts the particles whose stress update failed in step k, and prints the first one of the run.
       !! They kept their old stress, so results after a failure need a second look.
       integer, intent(in) :: k
-      integer :: p_i
 
-      if (all(status == CSM_OK)) return
-      if (n_failed == 0) then
-         p_i = findloc(status /= CSM_OK, .true., dim=1)
-         print '(a, i0, a, i0, a, a)', "Stress update failed: step ", k, ", particle ", p_i, ": ", status_message(status(p_i))
-      end if
-      n_failed = n_failed + count(status /= CSM_OK)
+      if (.not. status%failed()) return
+      if (n_failed == 0) print '(a, i0, a, a)', "Step ", k, ", ", trim(status%message)
+      n_failed = n_failed + status%n_failed
    end subroutine note_failures
 
    subroutine record(k)

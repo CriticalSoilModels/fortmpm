@@ -6,6 +6,7 @@
 module mod_mpm_shape
    use mod_mpm_kinds, only: wp
    use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP
+   use mod_mpm_status, only: stop_program
    implicit none
    private
    public :: linear_shape_functions, quadratic_shape_functions, shape_functions, is_inside
@@ -95,19 +96,20 @@ contains
          call quadratic_shape_functions(xp, x0, h, nn, n_id, shp(1:3), dshp_by_dx(1:3))
 
       case default
-         error stop "Basis option is not allowed"
+         ! create_grid checks the basis, so only a direct call can get here
+         call stop_program("shape_functions: basis must be BASIS_LINEAR or BASIS_QUADRATIC")
       end select
 
    end subroutine shape_functions
 
    pure logical function is_inside(xp, x0, h, nn)
-      !! True if the point is on the grid, including exactly on the first or last node.
+      !! True if the point is on the grid, including exactly on the first or last node. False for NaN.
       real(wp), intent(in) :: xp   !! position of the point
       real(wp), intent(in) :: x0   !! position of node 1
       real(wp), intent(in) :: h    !! node spacing
       integer,  intent(in) :: nn   !! number of nodes
 
-      is_inside = .not. (xp < x0 .or. xp > x0 + (nn - 1)*h)
+      is_inside = xp >= x0 .and. xp <= x0 + (nn - 1)*h
    end function is_inside
 
 end module mod_mpm_shape

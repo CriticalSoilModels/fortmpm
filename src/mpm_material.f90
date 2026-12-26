@@ -5,6 +5,7 @@
 ! grid forces need them whatever the material.
 module mod_mpm_material
    use mod_mpm_kinds, only: wp
+   use mod_mpm_status, only: mpm_status_t, MPM_STRESS_FAILED, input_error, particle_error, report
    use critical_soil_models, only: csm_model_t, integrate_stress, integrator_params_t, status_message, CSM_OK
    implicit none
    private
@@ -30,15 +31,21 @@ contains
       allocate(material%p_id(0), material%state(material%n_state, 0))
    end subroutine create_material
 
-   subroutine assign_particles(materials, mat)
+   subroutine assign_particles(materials, mat, status)
       !! Gives each material the list of its particles, and sets the state of all of them to the starting state.
       !! For the set-up only: calling it during a run would erase the state.
       type(material_t), intent(inout) :: materials(:)
       integer,          intent(in)    :: mat(:)       !! material number of each particle, an index into materials
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
 
+      type(mpm_status_t) :: problem
       integer :: m, p_i, i, n_mat
 
-      if (any(mat < 1 .or. mat > size(materials))) error stop "assign_particles: a particle has a material that does not exist"
+      if (any(mat < 1 .or. mat > size(materials))) then
+         problem = input_error("assign_particles", "a particle has a material that does not exist")
+      end if
+      call report(problem, status)
+      if (problem%failed()) return
 
       do m = 1, size(materials)
          n_mat = count(mat == m)
@@ -55,7 +62,7 @@ contains
       end do
    end subroutine assign_particles
 
-   subroutine update_stress(materials, deps, method, sig, iparams, status)
+   subroutine update_stress(materials, deps, method, sig, iparams, status, codes)
       !! New stress and state of every particle, from its strain increment and its soil model.
       !! A particle whose update fails keeps its old stress and state; the others are updated as usual.
       type(material_t), intent(inout) :: materials(:)
@@ -64,15 +71,16 @@ contains
       real(wp), intent(inout) :: sig(:,:)    !! particle stresses (6, np), tension positive
       type(integrator_params_t), intent(in), optional :: iparams
          !! tolerances and limits; its ftol is in the units of sig. Left out: the defaults of critical-soil-models
-      integer, intent(out), optional :: status(:)
-         !! one code per particle (np): CSM_OK or why it failed, see status_message in critical-soil-models.
-         !! Left out: the program stops after the update if any particle failed
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops, after the update, on an error
+      integer, intent(out), optional :: codes(:)
+         !! one per particle (np): CSM_OK or why it failed, see status_message in critical-soil-models
 
       ! Local variables
+      type(mpm_status_t) :: problem
       integer :: m, i, p_i
-      integer, allocatable :: codes(:)
+      integer, allocatable :: code(:)   ! of every particle
 
-      allocate(codes(size(sig, 2)), source=CSM_OK)
+      allocate(code(size(sig, 2)), source=CSM_OK)
 
       do m = 1, size(materials)
          ! Parallel when compiled with OpenMP: each particle only changes its own stress and state
@@ -82,30 +90,17 @@ contains
             p_i = materials(m)%p_id(i)
 
             ! Stress and strain are stored for all the particles (column p_i), the state only for this material's (column i)
-            call integrate_stress(materials(m)%model, sig(:, p_i), materials(m)%state(:, i), deps(:, p_i), method, iparams, codes(p_i))
+            call integrate_stress(materials(m)%model, sig(:, p_i), materials(m)%state(:, i), deps(:, p_i), method, iparams, code(p_i))
          end do
          !$omp end parallel do
       end do
 
-      if (present(status)) then
-         status = codes
-      else if (any(codes /= CSM_OK)) then
-         call stop_on_failure(codes)
+      if (present(codes)) codes = code
+      if (any(code /= CSM_OK)) then
+         p_i = findloc(code /= CSM_OK, .true., dim=1)
+         problem = particle_error(MPM_STRESS_FAILED, "update_stress", "failed, "//status_message(code(p_i)), code /= CSM_OK)
       end if
+      call report(problem, status)
    end subroutine update_stress
-
-   subroutine stop_on_failure(codes)
-      !! Stops the program, naming the first particle that failed and why.
-      integer, intent(in) :: codes(:)
-      character(len=240) :: message
-      integer :: p_i
-
-      do p_i = 1, size(codes)
-         if (codes(p_i) /= CSM_OK) exit
-      end do
-      write(message, '(a, i0, a, i0, a, a)') "update_stress: failed for ", count(codes /= CSM_OK), &
-         " particle(s), the first is particle ", p_i, ": ", status_message(codes(p_i))
-      error stop trim(message)
-   end subroutine stop_on_failure
 
 end module mod_mpm_material

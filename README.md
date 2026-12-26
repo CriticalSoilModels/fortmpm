@@ -24,6 +24,20 @@ fortMPM uses m, s, t, kN and kPa. They are consistent: 1 t x 1 m/s2 = 1 kN.
 The solver itself has no units built in, but some constants in critical-soil-models assume kPa. The bar examples use
 made-up numbers without units.
 
+## Errors
+
+The routines a model calls take an optional argument `status`. Without it, the program stops with a message.
+
+```fortran
+type(mpm_status_t) :: status
+
+call step_motion(grid, soil, dt, scheme, flip_fraction, status)
+if (status%failed()) then
+   print '(a)', trim(status%message)   ! step_motion: particle 3 left the grid (2 in total)
+   exit
+end if
+```
+
 ## Build and test
 
 [pixi](https://pixi.sh) installs the tools, for Linux. [critical-soil-models](https://github.com/CriticalSoilModels/critical-soil-models)

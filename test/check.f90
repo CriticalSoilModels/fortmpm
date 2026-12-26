@@ -11,12 +11,13 @@ program check
    use test_particles, only: collect_particles
    use test_model_1d, only: collect_model_1d
    use test_material, only: collect_material
+   use test_status, only: collect_status
    implicit none
    type(testsuite_type), allocatable :: suites(:)
    integer :: stat, is
 
    stat = 0
-   allocate(suites(9))
+   allocate(suites(10))
    suites(1) = new_testsuite("shape", collect_shape)
    suites(2) = new_testsuite("transfer", collect_transfer)
    suites(3) = new_testsuite("force", collect_force)
@@ -26,6 +27,7 @@ program check
    suites(7) = new_testsuite("model_1d", collect_model_1d)
    suites(8) = new_testsuite("shape_quadratic", collect_shape_quadratic)
    suites(9) = new_testsuite("material", collect_material)
+   suites(10) = new_testsuite("status", collect_status)
 
    do is = 1, size(suites)
       write(error_unit, '("# Testing: ", a)') suites(is)%name

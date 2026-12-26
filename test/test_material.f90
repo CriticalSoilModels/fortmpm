@@ -3,7 +3,8 @@ module test_material
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use critical_soil_models, only: linear_elastic_model, mcss_model, integrator_params_t, &
                                    INTEGRATION_EULER, INTEGRATION_CUTTING_PLANE, CSM_OK, CSM_MAX_SUBSTEPS
-   use fortmpm, only: wp, material_t, create_material, assign_particles, update_stress
+   use fortmpm, only: wp, material_t, create_material, assign_particles, update_stress, mpm_status_t, &
+                      MPM_STRESS_FAILED, MPM_BAD_INPUT
    implicit none
    private
    public :: collect_material
@@ -187,7 +188,8 @@ contains
       type(material_t) :: materials(2)
       real(wp) :: deps(6, 5), sig(6, 5)
       real(wp), allocatable :: state_start(:,:)
-      integer :: status(5)
+      type(mpm_status_t) :: status
+      integer :: codes(5)
 
       call two_materials(materials)
       call assign_particles(materials, mat=[1, 2, 1, 2, 2])
@@ -197,9 +199,12 @@ contains
       deps = 0.0_wp
       deps(4, :) = 1.0e-3_wp
       deps(4, 4) = 0.2_wp
-      call update_stress(materials, deps, INTEGRATION_EULER, sig, integrator_params_t(max_substeps=1), status)
+      call update_stress(materials, deps, INTEGRATION_EULER, sig, integrator_params_t(max_substeps=1), status, codes)
 
-      call check(error, all(status == [CSM_OK, CSM_OK, CSM_OK, CSM_MAX_SUBSTEPS, CSM_OK]), "only particle 4 must fail")
+      call check(error, all(codes == [CSM_OK, CSM_OK, CSM_OK, CSM_MAX_SUBSTEPS, CSM_OK]), "only particle 4 must fail")
+      if (allocated(error)) return
+      call check(error, status%code == MPM_STRESS_FAILED .and. status%n_failed == 1 .and. status%p_first == 4, &
+                 "status must name particle 4: "//trim(status%message))
       if (allocated(error)) return
       call check(error, all(sig(:, 4) == [-100.0_wp, -100.0_wp, -100.0_wp, 0.0_wp, 0.0_wp, 0.0_wp]), &
                  "particle 4 must keep its stress")
@@ -207,6 +212,11 @@ contains
       call check(error, all(materials(2)%state(:, 2) == state_start(:, 2)), "particle 4 must keep its state")
       if (allocated(error)) return
       call check(error, all(abs(sig(4, [1, 2, 3, 5]) - 1.0_wp) < 1.0e-10_wp), "the other particles must be updated")
+      if (allocated(error)) return
+
+      ! A material that does not exist: reported, and the particle lists stay as they were
+      call assign_particles(materials, mat=[1, 3], status=status)
+      call check(error, status%code == MPM_BAD_INPUT .and. size(materials(2)%p_id) == 3, trim(status%message))
    end subroutine test_stress_failed
 
 end module test_material

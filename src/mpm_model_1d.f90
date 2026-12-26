@@ -4,7 +4,8 @@
 ! know about them.
 module mod_mpm_model_1d
    use mod_mpm_kinds, only: wp
-   use mod_mpm_constants, only: N_GHOST
+   use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, N_GHOST
+   use mod_mpm_status, only: mpm_status_t, MPM_OUTSIDE_GRID, input_error, particle_error, report
    use mod_mpm_shape, only: is_inside
    use mod_mpm_transfer, only: particles_to_grid
    use mod_mpm_force, only: internal_force, external_force
@@ -48,13 +49,26 @@ module mod_mpm_model_1d
 
 contains
 
-   pure subroutine create_grid(grid, x0, h, n_cells, basis)
+   pure subroutine create_grid(grid, x0, h, n_cells, basis, status)
       !! Uniform grid of n_cells cells starting at x0, with every node free and every field zero.
       type(grid_1d_t), intent(out) :: grid
       real(wp), intent(in) :: x0       !! position of node 1
       real(wp), intent(in) :: h        !! node spacing
       integer,  intent(in) :: n_cells  !! number of cells, one less than the number of nodes
       integer,  intent(in) :: basis    !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
+
+      type(mpm_status_t) :: problem
+
+      if (.not. h > 0.0_wp) then
+         problem = input_error("create_grid", "h must be positive")
+      else if (n_cells < 1) then
+         problem = input_error("create_grid", "n_cells must be at least 1")
+      else if (basis /= BASIS_LINEAR .and. basis /= BASIS_QUADRATIC) then
+         problem = input_error("create_grid", "basis must be BASIS_LINEAR or BASIS_QUADRATIC")
+      end if
+      call report(problem, status)
+      if (problem%failed()) return
 
       grid%x0 = x0
       grid%h  = h
@@ -69,7 +83,7 @@ contains
       allocate(grid%vel(1-N_GHOST:grid%nn+N_GHOST), source = 0.0_wp)
    end subroutine create_grid
 
-   pure subroutine create_particles(particles, x_left, length, np, rho)
+   pure subroutine create_particles(particles, x_left, length, np, rho, status)
       !! Fills the piece from x_left to x_left + length with np equal particles, each at the centre of its share.
       !! They start at rest, free of stress and with no external force: set particles%vel, particles%sig or
       !! particles%f_ext afterwards to change that.
@@ -78,8 +92,20 @@ contains
       real(wp), intent(in) :: length  !! its length
       integer,  intent(in) :: np      !! number of particles: cells filled times particles per cell
       real(wp), intent(in) :: rho     !! density
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
 
+      type(mpm_status_t) :: problem
       integer :: p_i
+
+      if (.not. length > 0.0_wp) then
+         problem = input_error("create_particles", "length must be positive")
+      else if (np < 1) then
+         problem = input_error("create_particles", "np must be at least 1")
+      else if (.not. rho > 0.0_wp) then
+         problem = input_error("create_particles", "rho must be positive")
+      end if
+      call report(problem, status)
+      if (problem%failed()) return
 
       particles%np = np
       allocate(particles%x(np), particles%x_start(np))
@@ -98,7 +124,7 @@ contains
       allocate(particles%mat(np), source = 1)
    end subroutine create_particles
 
-   subroutine step_motion(grid, particles, dt, scheme, flip_fraction)
+   subroutine step_motion(grid, particles, dt, scheme, flip_fraction, status)
       !! One time step of everything except the stress: velocities, strains, volumes and positions.
       !! The caller must then update particles%sig from particles%deps, with its own material model.
       !!
@@ -108,18 +134,33 @@ contains
       !! USL:  P2G, force, grid update, particle velocity, strain, move.
       !! MUSL: the same, but the strain uses the new particle velocities mapped back to the grid (a second P2G).
       !!       The move still uses the grid velocity from the grid update.
+      !!
+      !! Errors: a wrong scheme, or a particle already outside the grid, is found before anything changes. A particle
+      !! that leaves the grid is found after the move, and the step is not undone.
       type(grid_1d_t),      intent(inout) :: grid
       type(particles_1d_t), intent(inout) :: particles
       real(wp),     intent(in) :: dt             !! time step
       character(*), intent(in) :: scheme         !! "usl" or "musl"
       real(wp),     intent(in) :: flip_fraction  !! 0 = PIC, 1 = FLIP
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
 
       ! Local variables
       real(wp), dimension(1-N_GHOST:grid%nn+N_GHOST) :: &
          vel_strain, &         ! grid velocity used for the strain
          f_ext, &              ! nodal external force
          zero_f, acc_unused    ! for the second P2G of MUSL
-      integer :: p_i
+      type(mpm_status_t) :: problem
+
+      if (scheme /= "usl" .and. scheme /= "musl") then
+         problem = input_error("step_motion", "scheme must be usl or musl")
+      else
+         problem = particle_error(MPM_OUTSIDE_GRID, "step_motion", "is outside the grid before the step", &
+                                  is_outside(grid, particles))
+      end if
+      if (problem%failed()) then
+         call report(problem, status)
+         return
+      end if
 
       call particles_to_grid(particles%x, particles%m, particles%vel, grid%x0, grid%h, grid%nn, grid%basis, &
                              grid%mass, grid%mom)
@@ -146,8 +187,6 @@ contains
          call fold_ghosts(grid%nn, grid%is_fixed, grid%mass, grid%mom, zero_f)
          call update_grid(grid%nn, grid%mass, grid%mom, zero_f, dt, grid%is_fixed, grid%min_mass, acc_unused, vel_strain)
          call mirror_ghosts(grid%nn, grid%is_fixed, acc_unused, vel_strain)
-      case default
-         error stop "scheme must be usl or musl"
       end select
 
       ! Strain before move, so the gradients are at the old positions
@@ -156,9 +195,20 @@ contains
 
       call move_particles(grid%x0, grid%h, grid%nn, grid%basis, grid%vel, dt, particles%x)
 
-      do p_i = 1, particles%np
-         if (.not. is_inside(particles%x(p_i), grid%x0, grid%h, grid%nn)) error stop "a particle left the grid"
-      end do
+      problem = particle_error(MPM_OUTSIDE_GRID, "step_motion", "left the grid", is_outside(grid, particles))
+      call report(problem, status)
    end subroutine step_motion
+
+   pure function is_outside(grid, particles) result(outside)
+      !! True for every particle that is not on the grid.
+      type(grid_1d_t),      intent(in) :: grid
+      type(particles_1d_t), intent(in) :: particles
+      logical :: outside(particles%np)
+      integer :: p_i
+
+      do p_i = 1, particles%np
+         outside(p_i) = .not. is_inside(particles%x(p_i), grid%x0, grid%h, grid%nn)
+      end do
+   end function is_outside
 
 end module mod_mpm_model_1d
