@@ -1142,4 +1142,27 @@ combine, and what do the weights add up to?
 - The same works for the quadratic functions: $3 times 3 = 9$ nodes.
 - #proposed Order as in the answer: $x$ runs fastest, bottom row first.
 
-*S10.2* (open). The gradients of the first node's shape function, $partial N \/ partial x$ and $partial N \/ partial y$, for the same particle with $h = 1$ m. And what must each add up to over the 4 nodes?
+=== S10.2 Gradients in 2D
+
+*Task.* Same particle, $h = 1$ m. (1) $partial N \/ partial x$ and $partial N \/ partial y$ of node 1. (2) What do the four $partial N \/ partial x$ add up to, and why? (3) Is $partial N \/ partial x$ constant in a cell, as in 1D?
+
+*Answer given* (user):
++ $partial N \/ partial x = (partial N_1(x) \/ partial x) N_1(y)$. _Correct._ No numbers given, and not $partial N \/ partial y$.
++ "Must add up to 1. The shape functions are opposites of one another so the total change is zero." _The reason is right, the number is not: they add up to 0._
++ Not constant, because $N_1(y)$ still varies. _Correct._ "Angled planes": _not quite, see below._
+
+*Review.*
+#table(
+  columns: 4,
+  table.header([*Node*], [*Weight*], [*$partial N \/ partial x$*], [*$partial N \/ partial y$*]),
+  [1, bottom left], [0.375], [$-1 times 0.5 = -0.5$], [$0.75 times -1 = -0.75$],
+  [2, bottom right], [0.125], [$+0.5$], [$0.25 times -1 = -0.25$],
+  [3, top left], [0.375], [$-0.5$], [$+0.75$],
+  [4, top right], [0.125], [$+0.5$], [$+0.25$],
+  [*Sum*], [1], [0], [0],
+)
+- #insight The weights add up to 1 everywhere, and a constant has zero gradient. So if all nodes move at the same velocity, the velocity gradient is zero: no strain.
+- A plane has the same slope everywhere. Here the slope in $x$ changes with $y$, so the surface is twisted: $N_1 = (1 - x)(1 - y) = 1 - x - y + x y$, and the $x y$ term is the twist.
+  Along any line parallel to an axis it is straight.
+
+*S10.3* (open). The loop that fills the 2D shape functions and gradients from two sets of 1D ones.
