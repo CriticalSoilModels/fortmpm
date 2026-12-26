@@ -34,8 +34,9 @@ test = "fpm test"
 example = { cmd = "fpm run --profile release --example {{ name }}", args = ["name"] }
 notes = "typst compile --root . notes/fortmpm.typ"
 
+# One thread for the tests: test-drive runs them in parallel, and with gfortran that crashed in 4 of 200 runs
 [tasks.test-gfortran]
-cmd = "fpm test --profile debug"
+cmd = "fpm test --profile debug --runner 'env OMP_NUM_THREADS=1'"
 env = { FPM_FC = "gfortran", FPM_FFLAGS = "-fopenmp" }
 
 [tasks.example-gfortran]
