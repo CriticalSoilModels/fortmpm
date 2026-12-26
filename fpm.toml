@@ -1,6 +1,6 @@
 name = "fortmpm"
 version = "0.1.0"
-description = "Material point method for geomechanics"
+description = "Material point method in modern Fortran"
 license = "BSD-3-Clause"
 author = "Jonathan Moore"
 maintainer = "jonathanm@vt.edu"
@@ -27,7 +27,7 @@ source-form = "free"
 # Pinned to a commit: it is version 0.1.0 and its API may change.
 fplotlib = { git = "https://github.com/fortran-lang/fplotlib", rev = "a4a6d6bc1415fd110215155b85c75bf54b32873d" }
 
-# Soil models, from the folder next to this one (branch main).
+# Material models, from the folder next to this one (branch main).
 critical-soil-models = { path = "../critical-soil-models" }
 
 [dev-dependencies]

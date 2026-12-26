@@ -1,4 +1,4 @@
-! Materials: a soil model from critical-soil-models, the particles made of it, and their state variables.
+! Materials: a material model (any extension of csm_model_t), the particles made of it, and their state variables.
 !
 ! Each material keeps the state of its own particles only, because models need very different numbers of state
 ! variables (elastic 0, softening Mohr-Coulomb 10). Stress stays with the particles: every particle has six, and the
@@ -12,7 +12,7 @@ module mod_mpm_material
    public :: material_t, create_material, assign_particles, update_stress
 
    type :: material_t
-      class(csm_model_t), allocatable :: model    !! soil model: parameters only, shared by all the particles
+      class(csm_model_t), allocatable :: model    !! material model: parameters only, shared by all the particles
       integer               :: n_state = 0        !! state variables per particle
       integer,  allocatable :: p_id(:)            !! the particles made of this material
       real(wp), allocatable :: state(:,:)         !! (n_state, size(p_id)): column i belongs to particle p_id(i)
@@ -21,7 +21,7 @@ module mod_mpm_material
 contains
 
    subroutine create_material(material, model)
-      !! A material that follows the given soil model, with no particles yet.
+      !! A material that follows the given material model, with no particles yet.
       type(material_t),   intent(out) :: material
       class(csm_model_t), intent(in)  :: model
 
@@ -63,7 +63,7 @@ contains
    end subroutine assign_particles
 
    subroutine update_stress(materials, deps, method, sig, iparams, status, codes)
-      !! New stress and state of every particle, from its strain increment and its soil model.
+      !! New stress and state of every particle, from its strain increment and its material model.
       !! A particle whose update fails keeps its old stress and state; the others are updated as usual.
       type(material_t), intent(inout) :: materials(:)
       real(wp), intent(in)    :: deps(:,:)   !! particle strain increments (6, np), tension positive

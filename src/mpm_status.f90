@@ -3,7 +3,7 @@
 ! The routines a model calls (create_grid, step_motion, update_stress, ...) take an optional argument,
 ! type(mpm_status_t) :: status. With it, the routine returns and the caller decides what to do:
 !
-!    call step_motion(grid, soil, dt, scheme, flip_fraction, status)
+!    call step_motion(grid, particles, dt, scheme, flip_fraction, status)
 !    if (status%failed()) then
 !       print '(a)', trim(status%message)
 !       exit
@@ -22,7 +22,7 @@ module mod_mpm_status
    integer, parameter :: MPM_OK            = 0
    integer, parameter :: MPM_BAD_INPUT     = 1   !! an argument makes no sense; nothing was done
    integer, parameter :: MPM_OUTSIDE_GRID  = 2   !! particles are outside the grid, or their position is NaN
-   integer, parameter :: MPM_STRESS_FAILED = 3   !! the soil model failed for some particles
+   integer, parameter :: MPM_STRESS_FAILED = 3   !! the material model failed for some particles
 
    type :: mpm_status_t
       integer :: code       = MPM_OK    !! one of the constants above

@@ -9,6 +9,7 @@
 
 == fortMPM decisions
 
+- #decided (2026-12-26, user) *fortMPM is a general code.* It assumes no soil properties outside the examples, and its code, tests and README do not say it is for soil. Soil belongs in the examples and in critical-soil-models.
 - #decided The code is written in Fortran, in `~/Documents/CriticalSoilModels/fortMPM`, built with `fpm`.
 - #proposed `ttb` (TensorToolBox) is not used. Tensors are plain arrays.
 - #proposed `csm-tensors` is kept, since `critical-soil-models` depends on it and it has no

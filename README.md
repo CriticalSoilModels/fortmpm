@@ -1,10 +1,10 @@
 # fortMPM
 
 A material point method (MPM) code in modern Fortran, written step by step to understand the method and to grow
-into a research tool. The first target is a 1D explicit code; the longer-term target is the impact of a
-portable free fall penetrometer on the seabed, and flume-scale waves and sediment.
+into a research tool. The first target is a 1D explicit code.
 
-The code is general: material models plug in through the stress update, which only sees a strain increment.
+The code is general and assumes nothing about the material: material models plug in through the stress update, which
+only sees a strain increment. Material properties are set in the examples.
 
 ## Status
 
@@ -18,7 +18,7 @@ fortMPM uses m, s, t, kN and kPa. They are consistent: 1 t x 1 m/s2 = 1 kN.
 | Quantity | Unit | Example |
 |---|---|---|
 | Stress, modulus | kPa | 20 MPa is 20000 |
-| Density | **t/m3** | soil 1.8, water 1.0; not kg/m3 |
+| Density | **t/m3** | water 1.0, steel 7.85; not kg/m3 |
 | Gravity | m/s2 | 9.81 |
 
 The solver itself has no units built in, but some constants in critical-soil-models assume kPa. The bar examples use
@@ -31,7 +31,7 @@ The routines a model calls take an optional argument `status`. Without it, the p
 ```fortran
 type(mpm_status_t) :: status
 
-call step_motion(grid, soil, dt, scheme, flip_fraction, status)
+call step_motion(grid, particles, dt, scheme, flip_fraction, status)
 if (status%failed()) then
    print '(a)', trim(status%message)   ! step_motion: particle 3 left the grid (2 in total)
    exit

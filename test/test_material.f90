@@ -21,10 +21,10 @@ contains
          new_unittest("state starts from the model", test_state_start), &
          new_unittest("random materials, every particle once", test_every_particle), &
          new_unittest("stress update: elastic, no sideways strain", test_stress_elastic), &
-         new_unittest("stress update: each particle its own soil", test_stress_own_soil), &
+         new_unittest("stress update: each particle its own material", test_stress_own_material), &
          new_unittest("stress update: state of the right particle", test_stress_own_state), &
          new_unittest("stress update: a failed particle is reported and kept", test_stress_failed), &
-         new_unittest("stress update: K0 when compressed, elastic and yielding", test_stress_k0)]
+         new_unittest("stress update: confined compression, elastic and yielding", test_stress_confined)]
    end subroutine collect_material
 
    subroutine two_materials(materials)
@@ -130,8 +130,8 @@ contains
       call check(error, all(abs(sig(:, 1) - expected) < 1.0e-10_wp), "wrong elastic stress")
    end subroutine test_stress_elastic
 
-   subroutine test_stress_own_soil(error)
-      !! Three elastic soils, mixed up, each particle with its own shear strain: shear stress = G*strain.
+   subroutine test_stress_own_material(error)
+      !! Three elastic materials, mixed up, each particle with its own shear strain: shear stress = G*strain.
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: G(3) = [100.0_wp, 200.0_wp, 400.0_wp]
       integer,  parameter :: mat(6) = [3, 1, 2, 1, 3, 2]
@@ -152,10 +152,10 @@ contains
 
       do p_i = 1, 6
          call check(error, abs(sig(4, p_i) - G(mat(p_i))*deps(4, p_i)) < 1.0e-10_wp, &
-                    "a particle got the wrong soil or the wrong strain")
+                    "a particle got the wrong material or the wrong strain")
          if (allocated(error)) return
       end do
-   end subroutine test_stress_own_soil
+   end subroutine test_stress_own_material
 
    subroutine test_stress_own_state(error)
       !! Mohr-Coulomb particles 2, 4 and 5 are columns 1, 2 and 3 of the state. Only particle 5 is sheared past
@@ -220,7 +220,7 @@ contains
       call check(error, status%code == MPM_BAD_INPUT .and. size(materials(2)%p_id) == 3, trim(status%message))
    end subroutine test_stress_failed
 
-   subroutine test_stress_k0(error)
+   subroutine test_stress_confined(error)
       !! Compression without sideways strain, from almost no stress. Friction angle 30 degrees: yields when
       !! sideways / vertical stress is down to Ka = 1/3. Elastic it would be nu/(1 - nu): 0.43 and 0.25.
       type(error_type), allocatable, intent(out) :: error
@@ -245,7 +245,7 @@ contains
       call check(error, all(abs(sig(2, :)/sig(1, :) - expected) < 0.01_wp*expected), "wrong sideways stress")
       if (allocated(error)) return
       call check(error, materials(1)%state(10, 1) == 0.0_wp .and. materials(2)%state(10, 1) > 0.0_wp, &
-                 "only the soil with nu = 0.2 may yield")
-   end subroutine test_stress_k0
+                 "only the material with nu = 0.2 may yield")
+   end subroutine test_stress_confined
 
 end module test_material
