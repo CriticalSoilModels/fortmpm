@@ -122,9 +122,9 @@ contains
       time(k)      = k*dt
       tip_disp(k)  = bar%x(bar%np) - bar%x_start(bar%np)
       tip_exact(k) = v0/omega*sin(pi*bar%x_start(bar%np)/(2*bar_length))*sin(omega*time(k))
-      energy(k)    = 0.5_wp*sum(bar%m*bar%vel**2) + 0.5_wp*sum(bar%vol*bar%sig*bar%eps)
+      energy(k)    = 0.5_wp*sum(bar%m*bar%vel**2) + 0.5_wp*sum(bar%vol*bar%sig(1, :)*bar%eps(1, :))
       x_history(:, k)   = bar%x(::stride)
-      sig_history(:, k) = bar%sig(::stride)
+      sig_history(:, k) = bar%sig(1, ::stride)
    end subroutine record
 
    subroutine make_plots()
@@ -144,7 +144,7 @@ contains
       call figure()
       call plot(bar%x_start, young*v0/c*cos(pi*bar%x_start/(2*bar_length))*sin(omega*time(n_steps)), "k-", &
                 label="exact, small strain")
-      call plot(bar%x_start, bar%sig, "bo", label="MPM particles")
+      call plot(bar%x_start, bar%sig(1, :), "bo", label="MPM particles")
       call xlabel("starting position")
       call ylabel("stress")
       call title("Stress along the bar at the end")

@@ -1084,3 +1084,7 @@ Vertical direction $v$, both sideways directions $h$. Two facts: Hooke's law, an
 - #insight As $nu$ approaches 0.5, $M$ grows without limit: nothing can move sideways and the volume cannot change, so the soil cannot compress. Saturated undrained soil is close to this, hence its small time step.
 
 #question *S9.7 (open): the column has $M = 20$ MPa. With $nu = 0.3$, what $G$ do we give critical-soil-models, and what is the sideways stress at the base at rest?*
+
+*S9.7, answer given, correct method (the user skipped the arithmetic):* solve the $M$ formula for $G$, and use the sideways stress formula with the known vertical stress.
+- $G = M (1 - 2 nu) \/ (2 (1 - nu)) = 5.714$ MPa. $K_0 = 0.4286$, so $sigma_h = 0.4286 times (-176.6) = -75.7$ kPa at the base.
+- Checked with critical-soil-models (gfortran): $G = 5.714$ MPa, $nu = 0.3$ and the strain $-rho g H \/ M$ give $-176.58$ vertically and $-75.68$ kPa sideways.

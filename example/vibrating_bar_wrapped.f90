@@ -78,7 +78,7 @@ contains
       tip_disp(k)      = bar%x(bar%np) - bar%x_start(bar%np)
       tip_exact(k)     = v0/omega*sin(pi*bar%x_start(bar%np)/(2*bar_length))*sin(omega*time(k))
       kinetic(k)       = 0.5_wp*sum(bar%m*bar%vel**2)
-      strain_energy(k) = 0.5_wp*sum(bar%vol*bar%sig*bar%eps)
+      strain_energy(k) = 0.5_wp*sum(bar%vol*bar%sig(1, :)*bar%eps(1, :))
    end subroutine record
 
    subroutine write_csv()

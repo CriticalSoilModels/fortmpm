@@ -1,0 +1,106 @@
+! Tests for the materials: which particles they own, and the state of those particles.
+module test_material
+   use testdrive, only: new_unittest, unittest_type, error_type, check
+   use critical_soil_models, only: linear_elastic_model, mcss_model
+   use fortmpm, only: wp, material_t, create_material, assign_particles
+   implicit none
+   private
+   public :: collect_material
+
+contains
+
+   subroutine collect_material(testsuite)
+      type(unittest_type), allocatable, intent(out) :: testsuite(:)
+
+      allocate(testsuite(4))
+      testsuite = [ &
+         new_unittest("number of state variables", test_n_state), &
+         new_unittest("particles go to their material", test_lists), &
+         new_unittest("state starts from the model", test_state_start), &
+         new_unittest("random materials, every particle once", test_every_particle)]
+   end subroutine collect_material
+
+   subroutine two_materials(materials)
+      !! 1 is elastic (no state), 2 is softening Mohr-Coulomb (10 state variables, the first is the cohesion).
+      type(material_t), intent(out) :: materials(2)
+
+      call create_material(materials(1), linear_elastic_model(G=1000.0_wp, nu=0.25_wp))
+      call create_material(materials(2), mcss_model(G=1000.0_wp, nu=0.25_wp, c_peak=5.0_wp, c_res=1.0_wp, &
+         phi_peak=30.0_wp, phi_res=20.0_wp, psi_peak=5.0_wp, psi_res=0.0_wp, factor=50.0_wp))
+   end subroutine two_materials
+
+   subroutine test_n_state(error)
+      type(error_type), allocatable, intent(out) :: error
+      type(material_t) :: materials(2)
+
+      call two_materials(materials)
+      call check(error, materials(1)%n_state, 0, "elastic must have no state")
+      if (allocated(error)) return
+      call check(error, materials(2)%n_state, 10, "Mohr-Coulomb must have 10 state variables")
+   end subroutine test_n_state
+
+   subroutine test_lists(error)
+      type(error_type), allocatable, intent(out) :: error
+      type(material_t) :: materials(2)
+
+      call two_materials(materials)
+      call assign_particles(materials, mat=[1, 2, 1, 2, 2])
+
+      call check(error, size(materials(1)%p_id), 2, "material 1 has 2 particles")
+      if (allocated(error)) return
+      call check(error, size(materials(2)%p_id), 3, "material 2 has 3 particles")
+      if (allocated(error)) return
+      call check(error, all(materials(1)%p_id == [1, 3]) .and. all(materials(2)%p_id == [2, 4, 5]), "wrong particles")
+      if (allocated(error)) return
+      call check(error, size(materials(1)%state), 0, "elastic must take no memory for state")
+      if (allocated(error)) return
+      call check(error, all(shape(materials(2)%state) == [10, 3]), "state must be (n_state, particles)")
+
+      ! Everything elastic: material 2 is left without particles
+      if (allocated(error)) return
+      call assign_particles(materials, mat=[1, 1])
+      call check(error, size(materials(2)%p_id), 0, "material 2 must be empty")
+   end subroutine test_lists
+
+   subroutine test_state_start(error)
+      type(error_type), allocatable, intent(out) :: error
+      type(material_t) :: materials(2)
+      integer :: i
+
+      call two_materials(materials)
+      call assign_particles(materials, mat=[2, 1, 2])
+      do i = 1, 2
+         call check(error, abs(materials(2)%state(1, i) - 5.0_wp) < 1.0e-12_wp, "cohesion must start at its peak")
+         if (allocated(error)) return
+         call check(error, all(materials(2)%state(4:10, i) == 0.0_wp), "plastic strain must start at zero")
+         if (allocated(error)) return
+      end do
+   end subroutine test_state_start
+
+   subroutine test_every_particle(error)
+      type(error_type), allocatable, intent(out) :: error
+      integer, parameter :: np = 200
+      type(material_t) :: materials(2)
+      real(wp) :: r(np)
+      integer  :: mat(np), n_found(np), m, i, p_i
+
+      call random_number(r)
+      mat = 1
+      where (r > 0.5_wp) mat = 2
+
+      call two_materials(materials)
+      call assign_particles(materials, mat)
+
+      n_found = 0
+      do m = 1, 2
+         do i = 1, size(materials(m)%p_id)
+            p_i = materials(m)%p_id(i)
+            n_found(p_i) = n_found(p_i) + 1
+            call check(error, mat(p_i), m, "particle is in the wrong material")
+            if (allocated(error)) return
+         end do
+      end do
+      call check(error, all(n_found == 1), "every particle must be in exactly one material")
+   end subroutine test_every_particle
+
+end module test_material

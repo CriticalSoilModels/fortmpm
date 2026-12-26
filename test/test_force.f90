@@ -3,6 +3,7 @@ module test_force
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use fortmpm, only: wp, N_GHOST, BASIS_LINEAR, BASIS_QUADRATIC, internal_force, external_force
+   use test_helpers, only: in_component_1
    implicit none
    private
    public :: collect_force
@@ -55,7 +56,8 @@ contains
 
       nn = size(f_exact)
       grid_f_int = 99.0_wp   ! leftovers from a previous step, which must be cleared
-      call internal_force(xp, volp, sig, 0.0_wp, h, nn, BASIS_LINEAR, grid_f_int)
+      ! 99 in the sideways and shear stresses: in 1D they must not push on the nodes
+      call internal_force(xp, volp, in_component_1(sig, 99.0_wp), 0.0_wp, h, nn, BASIS_LINEAR, grid_f_int)
 
       do p = 1, size(xp)
          write(error_unit, '(a, i0, a, f7.4, a, f7.4, a, f9.4, a, f7.4)') &
@@ -83,7 +85,7 @@ contains
       xp = x0 + xp*h*(nn - 1)
       sig = 2*sig - 1   ! tension and compression
 
-      call internal_force(xp, volp, sig, x0, h, nn, BASIS_LINEAR, grid_f_int)
+      call internal_force(xp, volp, in_component_1(sig, 99.0_wp), x0, h, nn, BASIS_LINEAR, grid_f_int)
 
       write(error_unit, '(a, i0, a, i0, a)') "       ", np, " random particles, ", nn, " nodes"
       write(error_unit, '(a, f12.6)')  "       largest nodal force  ", maxval(abs(grid_f_int))
@@ -139,7 +141,8 @@ contains
       real(wp) :: grid_f_int(1-N_GHOST:5+N_GHOST)
 
       grid_f_int = 99.0_wp
-      call internal_force([2.25_wp], [2.0_wp], [10.0_wp], 0.0_wp, 1.0_wp, 5, BASIS_QUADRATIC, grid_f_int)
+      call internal_force([2.25_wp], [2.0_wp], in_component_1([10.0_wp], 99.0_wp), 0.0_wp, 1.0_wp, 5, &
+                          BASIS_QUADRATIC, grid_f_int)
 
       write(error_unit, '(a, 5f10.4)') "       got     ", grid_f_int(1:5)
       write(error_unit, '(a, 5f10.4)') "       expected", f_exact

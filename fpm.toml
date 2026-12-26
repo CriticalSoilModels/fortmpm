@@ -22,7 +22,7 @@ source-form = "free"
 
 # The default compiler is LFortran. Activate its conda environment first; that sets FPM_FC.
 #   conda activate fpm
-#   fpm test     (the environment sets FPM_FFLAGS="--std=f23 --strict-array-bounds-checking")
+#   fpm test     (the environment sets FPM_FFLAGS; see it with: conda env config vars list)
 #   fpm run --example NAME --profile release   (for speed)
 # Second opinion with gfortran, which needs the debug profile to check bounds:
 #   FPM_FC=gfortran FPM_FFLAGS= fpm test --profile debug
@@ -32,8 +32,9 @@ source-form = "free"
 # Pinned to a commit: it is version 0.1.0 and its API may change.
 fplotlib = { git = "https://github.com/fortran-lang/fplotlib", rev = "a4a6d6bc1415fd110215155b85c75bf54b32873d" }
 
-# Soil models. Uncomment at the soil column step; the 1D elastic bar does not need them.
-# critical-soil-models = { path = "../critical-soil-models" }
+# Soil models, from the folder next to this one. It needs ../csm-tensors there too.
+# Use its branch architecture-prototype: main still has the older interface.
+critical-soil-models = { path = "../critical-soil-models" }
 
 [dev-dependencies]
 test-drive = { git = "https://github.com/fortran-lang/test-drive", tag = "v0.6.1" }

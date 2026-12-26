@@ -24,7 +24,7 @@
   does not allocate an array automatically on assignment, so arrays are allocated explicitly.
   LFortran calls itself alpha, so `gfortran` is kept as a second opinion.
 - #decided (2026-12-21) One conda environment, `fpm`, holds LFortran 0.71 and gfortran 15. It sets
-  `FPM_FFLAGS="--std=f23 --strict-array-bounds-checking"`: standard Fortran only, and arrays passed to a
+  `FPM_FFLAGS="--std=f23 --strict-array-bounds-checking"` (changed 2026-12-26, see @sec-interfaces): standard Fortran only, and arrays passed to a
   routine must be exactly the expected size. `-g` is left out because it breaks fpm's link step with LFortran.
   gfortran: `FPM_FC=gfortran FPM_FFLAGS= fpm test --profile debug`.
 - #insight `gfortran` does _not_ check array bounds in a plain `fpm build`; it needs
@@ -227,6 +227,64 @@ recommendation and becomes decided once it is agreed or implemented.
 
 #proposed Changes to CSM, when we need them:
 + A routine for many particles, `sig(6, np)` and `state(n_state, np)`, on its plain functions. Its `ARCHITECTURE.md` already plans for this.
-+ Make `fortnum` optional, or get it fixed, so that LFortran still builds.
-+ The wave speed of a model, for the time step.
-
++ Build `fortnum` with LFortran. #superseded (2026-12-26) The first idea, moving the implicit integrator into its own package, is not needed. The failures came from our own settings. With LFortran 0.71.0 the whole working copy builds and gives the
+  right stresses after three changes, tested in scratch only:
+  - without `--std=f23`, which rejects a dimension used before its declaration;
+  - with `--legacy-array-sections`, which allows passing `h(2, 2)` where an array is expected;
+  - without the line `openmp = "*"` in `fortnum`'s `fpm.toml`. LFortran does not support `!$omp declare target` yet.
+  fortMPM's 67 tests pass with these flags too.
+  Building LFortran's development version (2026-12-26, commit `d40216804`) from source took about 10 minutes and 4.8 GB. It needs the same three changes, so it does not solve this by itself.
+- #decided (2026-12-26, user) *Use the development version of LFortran anyway.* It is in `~/opt/lfortran/`, one folder per version, and `~/opt/lfortran/current` points to the one in use. `conda activate fpm` puts it first through
+  `lfortran_dev.sh` in the environment's `etc/conda/activate.d` and `deactivate.d`. Deleting both files brings back conda's 0.71.0. All 67 tests pass with it.
+  - To update: `~/opt/lfortran/update.sh`, or with a release such as `v0.72.0`. `--list` shows the installed versions and `--use VERSION` switches between them.
+- *LFortran does support OpenMP:* a test loop ran on 14 cores with `--openmp`. Only `!$omp declare target`, a GPU instruction, is not supported, in the release and in the development version (LFortran issue 18847, open). No flag turns that off.
+  `fortnum` has 59 such lines, and its newest version (2026-12-26, commit `e278cf1`) still switches OpenMP on. With those lines removed, `fortnum` builds with OpenMP on too.
+- #decided (2026-12-26, user) *Stay with LFortran for the connected codes.* Done:
+  - the environment's flags are now `--realloc-lhs-arrays --legacy-array-sections --strict-array-bounds-checking`;
+  - critical-soil-models uses `../fortnum`, a copy of the commit it already used, without the `openmp` line. Replaced the same day by our fork, see below.
+  - Its 78 tests pass with gfortran (before and after) and with LFortran. fortMPM's 67 pass with the new flags.
+- #decided (2026-12-26, user) *Every particle stores all six stresses, also in 1D:* `sig(6, np)`, used as `sig(1, p_i)`. Order 11, 22, 33, 12, 13, 23. In 1D the column axis is direction 1.
+  - Fortran stores the first index together, so the six stresses of a particle are neighbours in memory. `sig(:, p_i)` goes to critical-soil-models without a copy.
+  - Timed against `sig(np, 6)`, for 1 million particles, in ms per pass. Stress: a 6 by 6 stiffness times `deps`. Force: stress to 8 nodes. One core.
+#table(
+  columns: (2.2fr, 1fr, 1fr, 1fr, 1fr),
+  table.header([*Particles visited*], [*Stress*, `(6, np)`], [*Stress*, `(np, 6)`], [*Force*, `(6, np)`], [*Force*, `(np, 6)`]),
+  [In order, gfortran], [5.0], [4.7], [4.4], [4.2],
+  [In order, LFortran], [4.7], [3.6], [3.4], [3.6],
+  [Shuffled, gfortran], [49], [82], [41], [67],
+  [Shuffled, LFortran], [21], [64], [25], [62],
+)
+  - #insight In order, the layouts are close, and `(np, 6)` is often slightly faster. Shuffled, `(6, np)` is 1.6 to 3 times faster. *The order of the particles matters more than the layout:* shuffling costs a factor of 5 to 18. So sort the particles by cell now and then in 2D and 3D (see S8.2).
+  - On a GPU `(np, 6)` is often recommended (general knowledge, not tested). Only the kernels index `sig`, so it can be changed later.
+  - #proposed The same rule for every particle quantity with components: `deps(6, np)`, `eps(6, np)`, `state(n_state, np)`, and in 2D and 3D `x(n_dim, np)`, `vel(n_dim, np)`. One number per particle stays `m(np)`, `vol(np)`.
+- *Done (2026-12-26):* `sig`, `eps` and `deps` are `(6, np)` in the kernels, `particles_1d_t`, the examples and the tests. All 67 tests pass with both compilers, and the five examples print the same as before. The tests also put 99 in the other five stresses, to check that they do not push on the nodes in 1D.
+  - #insight LFortran compiled a call that passed a one-index array for `sig(6, np)`. gfortran refused it. Always run both.
+- *Why was `(np, 6)` slightly faster in order?* (user's question) Not explained. The loop reads all six stresses of particle 1, then of particle 2, so `(np, 6)` jumps `np` numbers between stresses. In order that costs little: each of the six columns is read from start to end, so the processor can fetch ahead (general knowledge). Both layouts use every number they load. Turning vector instructions off did not remove the difference, and repeated runs vary by about as much as the difference itself. Do not read anything into it.
+- #question *How do we store the state variables?* (2026-12-26, user's idea: one 2D array sized for the model with the most, and the particles know how many they have.)
+  - #proposed `state(n_state_max, np)`, plus `mat(np)`, the material number of each particle. The count is kept per material: `materials(mat(p_i))%n_state`. The material number is needed anyway, to know which model to call, and the count follows from it.
+  - Counts in critical-soil-models: linear elastic 0, Mohr-Coulomb with softening 10, NorSand's older routine 25.
+  - Each call: `restore` the particle's state into its material's model, `integrate_stress`, `snapshot` it back. Tried with 4 particles, 2 materials and one array: the same stress, to the last digit, as a particle with a model of its own. Copying the state costs 23 ns with gfortran and 140 ns with LFortran.
+  - The state must start from the model, not from zero: Mohr-Coulomb with a state of zeros has no strength, and stopped with an error.
+  - `size(model%state_names())` crashes gfortran 15.2 when the model is a component of another type. Taking the size of a `snapshot` works. A model could also report `n_state` itself (small change in critical-soil-models).
+  - A model object used for many particles in turn cannot be shared by threads: one copy per thread, later.
+- #decided (2026-12-26, user) *Each particle has a material number*, `mat(np)`, and the number of state variables is kept with the material.
+- *Waste in one shared `state(n_state_max, np)`.* Example: 900 000 elastic (0 state variables) and 100 000 NorSand (25). The array is 25 x 1 000 000 x 8 bytes = 200 MB, of which 20 MB is used: 90% wasted. The user does not want that.
+  - The waste is wherever the array is: in main memory now, and on the GPU too if the array is copied there. It costs memory and copying more than computing time, because elastic particles never read their columns.
+  - #proposed *One state array per material*, only for its own particles: `state(n_state, n_particles)` inside `material_t`, with `p_id(:)`, the particle number that each column belongs to. Example: 20 MB of state, and 4 MB for `p_id` over all particles. The stress update then loops over materials, and inside that over the material's particles, so the inner loop calls one soil model only. That should also suit a GPU (general knowledge, not tested).
+  - The price: when particles are sorted, added or removed, `p_id` must be updated too.
+- #decided (2026-12-26, user) *One state array per material.* `material_t` in `src/mpm_material.f90`: `model`, `n_state`, `p_id`, `state(n_state, size(p_id))`. `create_material` stores the soil model, `assign_particles` builds the lists and fills in the starting state. Particles have `mat(np)`, 1 unless changed. fortMPM now depends on `../critical-soil-models`. 4 new tests, 71 in all, pass with both compilers. The stress loop is not written yet.
+- #decided *Stress stays with the particles* (user's leaning, agreed). Every particle has six stresses, so nothing is wasted, and the grid forces, plots and energies use it whatever the material. State is only used by the soil model.
+- #question *Change critical-soil-models so that state is not loaded and unloaded* (user, 2026-12-26). Under discussion.
+  - Why it is this way: `snapshot` and `restore` were made for the integrator, which tries a hardening step and may have to undo it, without knowing what a model's state is (`csm_model.f90`, `ARCHITECTURE.md`). And one model object per material point suits element-driver, which restarts an iteration by copying the whole object.
+  - The guide already plans the other way for MPM: state passed explicitly, with the caller owning the storage.
+  - #proposed `call integrate_stress(model, sig, state, deps, method)`: `state` is an argument like `sig`, and `model` holds parameters only and is not changed. Then undoing a step is `state = saved`, `snapshot` and `restore` go, one model can serve all threads, and each model reports `n_state` and its starting state.
+  - Still there: turning the numbers into names (`state%c`) inside a model, and back. Small copies without allocation, but more often than now. To be timed.
+  - Affected: element-driver (`ed_csm_model.f90` and tests), csm-testing (studies that set `model%state`), csm-analysis (one example), critical-soil-models' own tests and demo, later the `sciml` branch. They use the folder directly, so they break at once and must be changed together. Not affected: the UMAT interface, so also Incremental_Driver.
+- #decided (2026-12-26, user) *State is an argument in critical-soil-models:* `integrate_stress(model, sig, state, deps, method)`. The model holds parameters only. `model%n_state()` gives the count and `model%initial_state(state)` the starting state. `snapshot`, `restore`, `mcss_load_state` and `mcss_save_state` are gone.
+  - The implicit integrator was committed first (`5479975`, branch `architecture-prototype`). This change and the C interface (`sciml-capi`) are merged into `architecture-prototype` and pushed.
+  - Its 78 tests pass with gfortran and LFortran. Compared with the old version in a small timing program: the same stresses to the last digit, and between 5% slower and 20% faster per call.
+  - element-driver's wrapper now holds the state next to the model; csm-testing and the csm-analysis example were changed to match.
+- #todo *Exercise:* the body of `update_stress` in `src/mpm_material.f90`. Checked in a scratch copy: with it, the soil column (sudden, $nu = 0.3$, $G = 5.714$ MPa) gives the same −339.889 kPa and 87.902 mm as before, with both compilers, and a sideways to vertical stress ratio of 0.4286.
+- *Dependent codes, before and after the state change (2026-12-26, gfortran).* The same output: element-driver's 35 tests and its Mohr-Coulomb triaxial example, and all four csm-testing studies. The softening triaxial example, in element-driver and in csm-analysis, stops with the same error in both versions, so not because of this change.
+- #decided (2026-12-26, user) *Our own fork of fortnum:* https://github.com/CriticalSoilModels/fortnum. Its `main` is upstream's newest (`e278cf1`) without the line `openmp = "*"`, and critical-soil-models pins it. To update: in `../fortnum`, merge `upstream/main` into `main`, push, then change `rev` in critical-soil-models' `fpm.toml`. If upstream changed the neighbouring line, `fpm.toml` conflicts: keep theirs, without `openmp`. critical-soil-models' tests pass with both compilers on the newest version.
+- #todo critical-soil-models' `main` on GitHub has 47 commits that `architecture-prototype` lacks, with NorSand and strain-rate Mohr-Coulomb models written for an older interface, and CI. They conflict and must be brought together by hand.

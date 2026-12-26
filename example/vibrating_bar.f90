@@ -29,7 +29,7 @@ program vibrating_bar
    real(wp), parameter :: min_mass = 1.0e-10_wp
 
    ! Particles
-   real(wp) :: xp(np), x_start(np), mp(np), vp(np), volp(np), eps(np), sig(np), deps(np)
+   real(wp) :: xp(np), x_start(np), mp(np), vp(np), volp(np), eps(6, np), sig(6, np), deps(6, np)
 
    ! Grid
    ! The arrays also hold N_GHOST ghost nodes at each end. Linear shape functions never reach them.
@@ -130,7 +130,7 @@ contains
       tip_disp(k)      = xp(np) - x_start(np)
       tip_exact(k)     = v0/omega*sin(pi*x_start(np)/(2*bar_length))*sin(omega*time(k))
       kinetic(k)       = 0.5_wp*sum(mp*vp**2)
-      strain_energy(k) = 0.5_wp*sum(volp*sig*eps)
+      strain_energy(k) = 0.5_wp*sum(volp*sig(1, :)*eps(1, :))
    end subroutine record
 
    subroutine write_csv()

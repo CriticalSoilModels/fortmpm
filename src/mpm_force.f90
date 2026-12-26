@@ -14,7 +14,7 @@ contains
       !! Assumes every particle is inside the grid: check with is_inside first.
       real(wp), intent(in)  :: xp(:)           !! particle positions
       real(wp), intent(in)  :: volp(:)         !! current particle volumes
-      real(wp), intent(in)  :: sig(:)         !! particle stresses, tension positive
+      real(wp), intent(in)  :: sig(:,:)        !! particle stresses (6, np), tension positive; 1D uses component 1
       real(wp), intent(in)  :: x0              !! position of node 1
       real(wp), intent(in)  :: h               !! node spacing
       integer,  intent(in)  :: nn              !! number of nodes, not counting ghosts
@@ -31,7 +31,7 @@ contains
          call shape_functions(xp(p_i), x0, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
          
          n_id_right = n_id + n_shp - 1
-         grid_f_int(n_id:n_id_right) = grid_f_int(n_id:n_id_right) - volp(p_i) * sig(p_i) * dshp_by_dx(1:n_shp)
+         grid_f_int(n_id:n_id_right) = grid_f_int(n_id:n_id_right) - volp(p_i) * sig(1, p_i) * dshp_by_dx(1:n_shp)
       end do
    end subroutine internal_force
 

@@ -95,7 +95,8 @@ contains
 
    pure subroutine update_strain(xp, x0, h, nn, basis, grid_vel, dt, deps, eps, volp)
       !! Strain increment from the grid velocity, deps = dt sum_i dN_i/dx v_i.
-      !! Also adds it to the total strain, and updates the volume, vol = vol (1 + deps).
+      !! In 1D only component 1 is not zero: nothing strains sideways.
+      !! Also adds it to the total strain, and updates the volume, vol = vol (1 + deps_11).
       !! Call before move_particles: the gradients must be at the start-of-step positions.
       real(wp), intent(in)    :: xp(:)        !! particle positions at the start of the step
       real(wp), intent(in)    :: x0           !! position of node 1
@@ -104,8 +105,8 @@ contains
       integer,  intent(in)    :: basis        !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
       real(wp), intent(in)    :: grid_vel(1-N_GHOST:nn+N_GHOST)  !! nodal velocity
       real(wp), intent(in)    :: dt           !! time step
-      real(wp), intent(out)   :: deps(:)     !! particle strain increments, tension positive
-      real(wp), intent(inout) :: eps(:)      !! particle total strains
+      real(wp), intent(out)   :: deps(:,:)    !! particle strain increments (6, np), tension positive
+      real(wp), intent(inout) :: eps(:,:)     !! particle total strains (6, np)
       real(wp), intent(inout) :: volp(:)      !! particle volumes
 
       ! Local variables
@@ -117,11 +118,12 @@ contains
 
          n_id_right = n_id + n_shp - 1
 
-         deps(p_i) = dt * sum( dshp_by_dx(1:n_shp) * grid_vel(n_id:n_id_right) )
+         deps(:, p_i) = 0.0_wp
+         deps(1, p_i) = dt * sum( dshp_by_dx(1:n_shp) * grid_vel(n_id:n_id_right) )
          
-         eps(p_i) = eps(p_i) + deps(p_i)
+         eps(:, p_i) = eps(:, p_i) + deps(:, p_i)
 
-         volp(p_i) = volp(p_i) * ( 1.0_wp + deps(p_i) )
+         volp(p_i) = volp(p_i) * ( 1.0_wp + deps(1, p_i) )
       end do
 
    end subroutine update_strain

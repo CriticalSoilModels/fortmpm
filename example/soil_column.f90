@@ -60,9 +60,9 @@ program soil_column
    call set_static_stress()
    select case (start)
    case ("k0")
-      soil%sig = sig_static
+      soil%sig(1, :) = sig_static
    case ("sudden")
-      soil%sig = 0.0_wp
+      soil%sig(1, :) = 0.0_wp
    case default
       error stop "start must be k0 or sudden"
    end select
@@ -105,10 +105,10 @@ contains
       integer, intent(in) :: k
 
       time(k)           = k*dt
-      sig_base(k)       = soil%sig(1)
+      sig_base(k)       = soil%sig(1, 1)
       top_disp(k)       = soil%x(soil%np) - soil%x_start(soil%np)
       v_max(k)          = maxval(abs(soil%vel))
-      sig_history(:, k) = soil%sig
+      sig_history(:, k) = soil%sig(1, :)
    end subroutine record
 
    subroutine make_plots()

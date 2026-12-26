@@ -10,6 +10,7 @@ module fortmpm
       update_strain, move_particles
    use mod_mpm_stress, only: update_stress_elastic
    use mod_mpm_model_1d, only: grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion
+   use mod_mpm_material, only: material_t, create_material, assign_particles, update_stress
    implicit none
    private
    public :: wp
@@ -21,4 +22,5 @@ module fortmpm
    public :: pic_velocity, flip_velocity, update_particle_velocity, update_strain, move_particles
    public :: update_stress_elastic
    public :: grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion
+   public :: material_t, create_material, assign_particles, update_stress
 end module fortmpm
