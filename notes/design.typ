@@ -23,7 +23,7 @@
   `conda activate fpm` (originally a separate `lfortran` environment). By default it checks array bounds, rejects undeclared variables, and
   does not allocate an array automatically on assignment, so arrays are allocated explicitly.
   LFortran calls itself alpha, so `gfortran` is kept as a second opinion.
-- #decided (2026-12-21) One conda environment, `fpm`, holds LFortran 0.71 and gfortran 15. It sets
+- #superseded (2026-12-26: pixi, see below) One conda environment, `fpm`, holds LFortran 0.71 and gfortran 15. It sets
   `FPM_FFLAGS="--std=f23 --strict-array-bounds-checking"` (changed 2026-12-26, see @sec-interfaces): standard Fortran only, and arrays passed to a
   routine must be exactly the expected size. `-g` is left out because it breaks fpm's link step with LFortran.
   gfortran: `FPM_FC=gfortran FPM_FFLAGS= fpm test --profile debug`.
@@ -284,7 +284,16 @@ recommendation and becomes decided once it is agreed or implemented.
   - The implicit integrator was committed first (`5479975`, branch `architecture-prototype`). This change and the C interface (`sciml-capi`) are merged into `architecture-prototype` and pushed.
   - Its 78 tests pass with gfortran and LFortran. Compared with the old version in a small timing program: the same stresses to the last digit, and between 5% slower and 20% faster per call.
   - element-driver's wrapper now holds the state next to the model; csm-testing and the csm-analysis example were changed to match.
-- #todo *Exercise:* the body of `update_stress` in `src/mpm_material.f90`. Checked in a scratch copy: with it, the soil column (sudden, $nu = 0.3$, $G = 5.714$ MPa) gives the same −339.889 kPa and 87.902 mm as before, with both compilers, and a sideways to vertical stress ratio of 0.4286.
+- *Done (2026-12-26), was an exercise:* the body of `update_stress` in `src/mpm_material.f90`. Checked in a scratch copy: with it, the soil column (sudden, $nu = 0.3$, $G = 5.714$ MPa) gives the same −339.889 kPa and 87.902 mm as before, with both compilers, and a sideways to vertical stress ratio of 0.4286.
+- *The stress update* (2026-12-26). The user's first version passed `state(:, p_i)`. #insight It is `state(:, i)`: `sig` and `deps` have a column for every particle, but `state` only for the particles of its own material. If material 2 owns particles 2, 4 and 5, particle 5 is column 3.
+  - `update_stress(materials, deps, method, sig, iparams)`: the caller chooses the integration method (user). `iparams` is optional; its `ftol` is a stress, so it depends on the units.
+  - With linear elastic soil, `soil_column` prints the same results as with `update_stress_elastic`.
+  - The cutting plane is inaccurate for a large step: 20% shear at once gave $-50.6$ kPa instead of $37.4$; in 101 steps it gave $37.4$.
+- #decided (2026-12-26, user) *The loop over the particles runs in parallel*, with OpenMP and `schedule(dynamic, 64)`. 200 000 Mohr-Coulomb particles, half of them yielding, 10 updates, 14 threads: gfortran 2.84 s to 0.44 s, LFortran 1.55 s to 0.30 s, same results. With equal blocks (`static`), gfortran only reached 1.1 s, because particles that yield take longer.
+  - LFortran needed the `declare target` lines removed from our `fortnum` fork (commit `635a012`).
+- #question (user, 2026-12-26) *Why not `do concurrent`, for portability?* It is the better goal for GPUs, but gfortran 15.2 runs it in one thread (tested), and everything called inside must be `pure`, which `integrate_stress` is not.
+- #decided (2026-12-26, user) *Pixi instead of conda*, here and in other projects from now on. `pixi.toml` lists the tools, flags and tasks; `scripts/activate.sh` finds the LFortran development build.
+- #proposed *Units: kPa, kN, m, s and tonnes* (kPa is the user's suggestion, 2026-12-26). Consistent, because 1 t #sym.times 1 m/s#super[2] = 1 kN; density becomes 1.8 t/m#super[3]. Some constants in critical-soil-models assume kPa. The examples are not converted yet.
 - *Dependent codes, before and after the state change (2026-12-26, gfortran).* The same output: element-driver's 35 tests and its Mohr-Coulomb triaxial example, and all four csm-testing studies. The softening triaxial example, in element-driver and in csm-analysis, stops with the same error in both versions, so not because of this change.
 - #decided (2026-12-26, user) *Our own fork of fortnum:* https://github.com/CriticalSoilModels/fortnum. Its `main` is upstream's newest (`e278cf1`) without the line `openmp = "*"`, and critical-soil-models pins it. To update: in `../fortnum`, merge `upstream/main` into `main`, push, then change `rev` in critical-soil-models' `fpm.toml`. If upstream changed the neighbouring line, `fpm.toml` conflicts: keep theirs, without `openmp`. critical-soil-models' tests pass with both compilers on the newest version.
 - #todo critical-soil-models' `main` on GitHub has 47 commits that `architecture-prototype` lacks, with NorSand and strain-rate Mohr-Coulomb models written for an older interface, and CI. They conflict and must be brought together by hand.

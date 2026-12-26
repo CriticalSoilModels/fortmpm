@@ -13,14 +13,20 @@ solution, with an energy budget.
 
 ## Build and test
 
-Needs [fpm](https://fpm.fortran-lang.org). LFortran is the main compiler, gfortran the second opinion.
+[pixi](https://pixi.sh) installs the tools, for Linux. [critical-soil-models](https://github.com/CriticalSoilModels/critical-soil-models)
+must be in the folder next to this one.
 
 ```sh
-fpm test
-fpm run --example vibrating_bar      # writes a CSV and plots to output/vibrating_bar/
-fpm run --example free_fall          # writes a CSV and an animation to output/free_fall/
-FPM_FC=gfortran fpm test --profile debug
+pixi run test                      # LFortran, the main compiler
+pixi run test-gfortran             # the second opinion, with array checks
+pixi run example vibrating_bar     # writes a CSV and plots to output/vibrating_bar/
+pixi run example soil_column       # soil from critical-soil-models under its own weight, output/soil_column/
 ```
+
+LFortran must be a development build newer than 0.71.0, in `~/opt/lfortran/current` or the folder in `LFORTRAN_HOME`.
+Without it, use gfortran: `pixi run test-gfortran` and `pixi run example-gfortran NAME`.
+
+The stress update runs in parallel with OpenMP; `OMP_NUM_THREADS` sets the number of threads.
 
 ## Notes
 

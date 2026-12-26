@@ -5,7 +5,7 @@
 ! grid forces need them whatever the material.
 module mod_mpm_material
    use mod_mpm_kinds, only: wp
-   use critical_soil_models, only: csm_model_t, integrate_stress, INTEGRATION_EULER
+   use critical_soil_models, only: csm_model_t, integrate_stress, integrator_params_t
    implicit none
    private
    public :: material_t, create_material, assign_particles, update_stress
@@ -55,20 +55,30 @@ contains
       end do
    end subroutine assign_particles
 
-   subroutine update_stress(materials, deps, sig)
+   subroutine update_stress(materials, deps, method, sig, iparams)
       !! New stress and state of every particle, from its strain increment and its soil model.
       type(material_t), intent(inout) :: materials(:)
       real(wp), intent(in)    :: deps(:,:)   !! particle strain increments (6, np), tension positive
+      character(*), intent(in) :: method     !! an INTEGRATION_* constant of critical-soil-models
       real(wp), intent(inout) :: sig(:,:)    !! particle stresses (6, np), tension positive
+      type(integrator_params_t), intent(in), optional :: iparams
+         !! tolerances and limits; its ftol is in the units of sig. Left out: the defaults of critical-soil-models
 
       ! Local variables
       integer :: m, i, p_i
 
-      ! EXERCISE. For each material m, and each of its particles i:
-      !   1. find which particle it is, p_i
-      !   2. call integrate_stress(model, stress, state, strain increment, INTEGRATION_EULER), where
-      !      the model and the state belong to the material, and the stress and strain to the particle.
-      error stop "update_stress: not written yet"
+      do m = 1, size(materials)
+         ! Parallel when compiled with OpenMP: each particle only changes its own stress and state
+         ! Shared out 64 particles at a time, because particles that yield take longer than elastic ones
+         !$omp parallel do default(shared) private(i, p_i) schedule(dynamic, 64)
+         do i = 1, size(materials(m)%p_id)
+            p_i = materials(m)%p_id(i)
+
+            ! Stress and strain are stored for all the particles (column p_i), the state only for this material's (column i)
+            call integrate_stress(materials(m)%model, sig(:, p_i), materials(m)%state(:, i), deps(:, p_i), method, iparams)
+         end do
+         !$omp end parallel do
+      end do
    end subroutine update_stress
 
 end module mod_mpm_material

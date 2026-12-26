@@ -1,0 +1,44 @@
+# The environment to build and run fortMPM. Install pixi (https://pixi.sh), then:
+#
+#   pixi run test                    every test, with LFortran
+#   pixi run test-gfortran           the same with gfortran and array checks
+#   pixi run example soil_column     one of the programs in example/, compiled for speed
+#   pixi run notes                   notes/fortmpm.pdf
+#   pixi shell                       a shell with all of it, to use fpm directly; leave with: exit
+#
+# Both compilers have OpenMP on. OMP_NUM_THREADS sets the number of threads.
+
+[workspace]
+name = "fortmpm"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+fpm = "0.14.*"
+gfortran = "15.2.*"
+gcc = "15.2.*"              # C sources in the dependencies, and linking for LFortran
+llvm-openmp = "*"           # libomp, the OpenMP library LFortran uses
+typst = "*"
+
+# LFortran is not in the list: release 0.71.0 cannot build critical-soil-models. The script finds a development build.
+[activation]
+scripts = ["scripts/activate.sh"]
+
+[activation.env]
+FPM_FC = "lfortran"
+FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --strict-array-bounds-checking --openmp"
+LFORTRAN_LINKER = "gcc"
+
+[tasks]
+test = "fpm test"
+example = { cmd = "fpm run --profile release --example {{ name }}", args = ["name"] }
+notes = "typst compile --root . notes/fortmpm.typ"
+
+[tasks.test-gfortran]
+cmd = "fpm test --profile debug"
+env = { FPM_FC = "gfortran", FPM_FFLAGS = "-fopenmp" }
+
+[tasks.example-gfortran]
+cmd = "fpm run --profile release --example {{ name }}"
+args = ["name"]
+env = { FPM_FC = "gfortran", FPM_FFLAGS = "-fopenmp" }

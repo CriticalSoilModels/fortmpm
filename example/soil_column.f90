@@ -4,10 +4,11 @@
 ! start = "k0"      every particle starts with the stress of the soil above it, so the column should stay at rest.
 ! start = "sudden"  zero stress, and gravity is switched on at once: the column swings about the state above.
 !
-! The exact stress is for small strain.
+! The soil is a model from critical-soil-models, linear elastic for now. The exact stress is for small strain.
 program soil_column
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, create_grid, create_particles, &
-                      step_motion, update_stress_elastic
+                      step_motion, material_t, create_material, assign_particles, update_stress
+   use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
    use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure, clf, xlim, ylim, &
                        add_frame, save_animation
    implicit none
@@ -19,6 +20,9 @@ program soil_column
    real(wp), parameter :: gravity = 9.81_wp           ! m/s2
    real(wp), parameter :: rho = 1800.0_wp             ! density, kg/m3
    real(wp), parameter :: modulus = 20.0e6_wp         ! constrained (oedometric) modulus: no sideways strain in 1D
+   real(wp), parameter :: poisson = 0.3_wp            ! Poisson's ratio
+   real(wp), parameter :: shear_modulus = modulus*(1 - 2*poisson)/(2*(1 - poisson))
+   real(wp), parameter :: k0 = poisson/(1 - poisson)  ! sideways stress / vertical stress, elastic without sideways strain
    real(wp), parameter :: height = 10.0_wp            ! m
 
    ! Resolution
@@ -30,10 +34,12 @@ program soil_column
    real(wp), parameter :: cfl = 0.5_wp                ! fraction of the largest stable time step
    real(wp), parameter :: n_periods = 3.0_wp
    character(*), parameter :: scheme = "musl"         ! usl or musl
+   character(*), parameter :: integration = INTEGRATION_EULER   ! stress update: how the soil model is integrated
    real(wp), parameter :: flip_fraction = 1.0_wp      ! 0 = PIC, 1 = FLIP
 
    type(grid_1d_t)      :: grid
    type(particles_1d_t) :: soil
+   type(material_t)     :: materials(1)               ! soil%mat is 1 for every particle
    real(wp), allocatable :: depth(:)                  ! starting depth of each particle below the surface
    real(wp), allocatable :: sig_static(:)             ! exact stress of the column at rest
 
@@ -55,14 +61,19 @@ program soil_column
    grid%is_fixed(1) = .true.
    call create_particles(soil, x_left=0.0_wp, length=height, np=n_cells*ppc, rho=rho)
 
+   call create_material(materials(1), linear_elastic_model(G=shear_modulus, nu=poisson))
+   call assign_particles(materials, soil%mat)
+
    allocate(depth(soil%np), sig_static(soil%np))
    call set_gravity()
    call set_static_stress()
    select case (start)
    case ("k0")
       soil%sig(1, :) = sig_static
+      soil%sig(2, :) = k0*sig_static
+      soil%sig(3, :) = k0*sig_static
    case ("sudden")
-      soil%sig(1, :) = 0.0_wp
+      soil%sig = 0.0_wp
    case default
       error stop "start must be k0 or sudden"
    end select
@@ -74,7 +85,7 @@ program soil_column
    ! ---- Time loop ----------------------------------------------------------------------------
    do step = 1, n_steps
       call step_motion(grid, soil, dt, scheme, flip_fraction)
-      call update_stress_elastic(soil%deps, modulus, soil%sig)
+      call update_stress(materials, soil%deps, integration, soil%sig)
       call record(step)
    end do
 

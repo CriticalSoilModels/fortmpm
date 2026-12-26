@@ -1,8 +1,9 @@
-! Tests for the materials: which particles they own, and the state of those particles.
+! Tests for the materials: which particles they own, the state of those particles, and the stress update.
 module test_material
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use critical_soil_models, only: linear_elastic_model, mcss_model
-   use fortmpm, only: wp, material_t, create_material, assign_particles
+   use critical_soil_models, only: linear_elastic_model, mcss_model, integrator_params_t, &
+                                   INTEGRATION_EULER, INTEGRATION_CUTTING_PLANE
+   use fortmpm, only: wp, material_t, create_material, assign_particles, update_stress
    implicit none
    private
    public :: collect_material
@@ -12,12 +13,15 @@ contains
    subroutine collect_material(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(4))
+      allocate(testsuite(7))
       testsuite = [ &
          new_unittest("number of state variables", test_n_state), &
          new_unittest("particles go to their material", test_lists), &
          new_unittest("state starts from the model", test_state_start), &
-         new_unittest("random materials, every particle once", test_every_particle)]
+         new_unittest("random materials, every particle once", test_every_particle), &
+         new_unittest("stress update: elastic, no sideways strain", test_stress_elastic), &
+         new_unittest("stress update: each particle its own soil", test_stress_own_soil), &
+         new_unittest("stress update: state of the right particle", test_stress_own_state)]
    end subroutine collect_material
 
    subroutine two_materials(materials)
@@ -102,5 +106,78 @@ contains
       end do
       call check(error, all(n_found == 1), "every particle must be in exactly one material")
    end subroutine test_every_particle
+
+   subroutine test_stress_elastic(error)
+      !! 1D strain: stress along the axis from the constrained modulus, and a sideways stress as well.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: G = 1000.0_wp, nu = 0.25_wp
+      real(wp), parameter :: modulus = 2*G*(1 - nu)/(1 - 2*nu), lambda = 2*G*nu/(1 - 2*nu)
+      type(material_t) :: materials(1)
+      real(wp) :: deps(6, 1), sig(6, 1), expected(6)
+
+      call create_material(materials(1), linear_elastic_model(G=G, nu=nu))
+      call assign_particles(materials, mat=[1])
+      deps = 0.0_wp
+      deps(1, 1) = 1.0e-3_wp
+      sig = 0.0_wp
+      sig(1, 1) = -5.0_wp                ! the new stress must be added to the old one
+      call update_stress(materials, deps, INTEGRATION_EULER, sig)
+
+      expected = [-5.0_wp + modulus*1.0e-3_wp, lambda*1.0e-3_wp, lambda*1.0e-3_wp, 0.0_wp, 0.0_wp, 0.0_wp]
+      call check(error, all(abs(sig(:, 1) - expected) < 1.0e-10_wp), "wrong elastic stress")
+   end subroutine test_stress_elastic
+
+   subroutine test_stress_own_soil(error)
+      !! Three elastic soils, mixed up, each particle with its own shear strain: shear stress = G*strain.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: G(3) = [100.0_wp, 200.0_wp, 400.0_wp]
+      integer,  parameter :: mat(6) = [3, 1, 2, 1, 3, 2]
+      type(material_t) :: materials(3)
+      real(wp) :: deps(6, 6), sig(6, 6)
+      integer  :: m, p_i
+
+      do m = 1, 3
+         call create_material(materials(m), linear_elastic_model(G=G(m), nu=0.25_wp))
+      end do
+      call assign_particles(materials, mat)
+      deps = 0.0_wp
+      do p_i = 1, 6
+         deps(4, p_i) = p_i*1.0e-3_wp
+      end do
+      sig = 0.0_wp
+      call update_stress(materials, deps, INTEGRATION_EULER, sig)
+
+      do p_i = 1, 6
+         call check(error, abs(sig(4, p_i) - G(mat(p_i))*deps(4, p_i)) < 1.0e-10_wp, &
+                    "a particle got the wrong soil or the wrong strain")
+         if (allocated(error)) return
+      end do
+   end subroutine test_stress_own_soil
+
+   subroutine test_stress_own_state(error)
+      !! Mohr-Coulomb particles 2, 4 and 5 are columns 1, 2 and 3 of the state. Only particle 5 is sheared past
+      !! its strength, so only column 3 may change.
+      type(error_type), allocatable, intent(out) :: error
+      type(material_t) :: materials(2)
+      real(wp) :: deps(6, 5), sig(6, 5)
+      real(wp), allocatable :: state_start(:,:)
+
+      call two_materials(materials)
+      call assign_particles(materials, mat=[1, 2, 1, 2, 2])
+      state_start = materials(2)%state
+      sig = 0.0_wp
+      sig(1:3, :) = -100.0_wp
+      deps = 0.0_wp
+      deps(4, 5) = 0.06_wp               ! elastic would give 1000*0.06 = 60; the strength is about 50
+      call update_stress(materials, deps, INTEGRATION_CUTTING_PLANE, sig, integrator_params_t(ftol=1.0e-6_wp))
+
+      call check(error, sig(4, 5) > 0.0_wp .and. sig(4, 5) < 55.0_wp, "particle 5 must have yielded")
+      if (allocated(error)) return
+      call check(error, materials(2)%state(10, 3) > 0.0_wp, "column 3 must have plastic strain")
+      if (allocated(error)) return
+      call check(error, all(materials(2)%state(:, 1:2) == state_start(:, 1:2)), "columns 1 and 2 must not change")
+      if (allocated(error)) return
+      call check(error, all(sig(1:3, 1:4) == -100.0_wp), "particles without strain must keep their stress")
+   end subroutine test_stress_own_state
 
 end module test_material
