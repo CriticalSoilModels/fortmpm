@@ -1,5 +1,5 @@
 ! Checks that plotting works. Run with: fpm run --example demo
-! Model scripts go in this folder too, one program per file.
+! Model scripts go in the other folders of example/, grouped by what they test, one program per file.
 program demo
    use fplotlib, only: dp, plot, xlabel, ylabel, title, grid, savefig
    implicit none

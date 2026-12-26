@@ -48,7 +48,17 @@ pixi run test                      # LFortran, the main compiler
 pixi run test-gfortran             # the second opinion, with array checks
 pixi run example vibrating_bar     # writes a CSV and plots to output/vibrating_bar/
 pixi run example soil_column       # soil from critical-soil-models under its own weight, output/soil_column/
+pixi run example soil_column_mc    # the same with Mohr-Coulomb: does it yield? output/soil_column_mc/
 ```
+
+The examples are grouped by what they test. The names are enough to run them, without the folder.
+
+| Folder in `example/` | Tests | Programs |
+|---|---|---|
+| `elastic_bar/` | time stepping, energy, particles crossing cells | `vibrating_bar`, `vibrating_bar_wrapped`, `large_bar` |
+| `gravity/` | external force | `free_fall`, `soil_column` |
+| `soil_models/` | soil models from critical-soil-models in a moving column | `soil_column_mc` |
+| `plotting/` | the plotting library | `demo` |
 
 LFortran must be a development build newer than 0.71.0, in `~/opt/lfortran/current` or the folder in `LFORTRAN_HOME`.
 Without it, use gfortran: `pixi run test-gfortran` and `pixi run example-gfortran NAME`.

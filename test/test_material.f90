@@ -14,7 +14,7 @@ contains
    subroutine collect_material(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(8))
+      allocate(testsuite(9))
       testsuite = [ &
          new_unittest("number of state variables", test_n_state), &
          new_unittest("particles go to their material", test_lists), &
@@ -23,7 +23,8 @@ contains
          new_unittest("stress update: elastic, no sideways strain", test_stress_elastic), &
          new_unittest("stress update: each particle its own soil", test_stress_own_soil), &
          new_unittest("stress update: state of the right particle", test_stress_own_state), &
-         new_unittest("stress update: a failed particle is reported and kept", test_stress_failed)]
+         new_unittest("stress update: a failed particle is reported and kept", test_stress_failed), &
+         new_unittest("stress update: K0 when compressed, elastic and yielding", test_stress_k0)]
    end subroutine collect_material
 
    subroutine two_materials(materials)
@@ -218,5 +219,33 @@ contains
       call assign_particles(materials, mat=[1, 3], status=status)
       call check(error, status%code == MPM_BAD_INPUT .and. size(materials(2)%p_id) == 3, trim(status%message))
    end subroutine test_stress_failed
+
+   subroutine test_stress_k0(error)
+      !! Compression without sideways strain, from almost no stress. Friction angle 30 degrees: yields when
+      !! sideways / vertical stress is down to Ka = 1/3. Elastic it would be nu/(1 - nu): 0.43 and 0.25.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: nu(2) = [0.3_wp, 0.2_wp], expected(2) = [3.0_wp/7, 1.0_wp/3]
+      type(material_t) :: materials(2)
+      real(wp) :: deps(6, 2), sig(6, 2)
+      integer  :: m, step
+
+      do m = 1, 2
+         call create_material(materials(m), mcss_model(G=5000.0_wp, nu=nu(m), c_peak=0.01_wp, c_res=0.01_wp, &
+            phi_peak=30.0_wp, phi_res=30.0_wp, psi_peak=0.0_wp, psi_res=0.0_wp, factor=0.0_wp))
+      end do
+      call assign_particles(materials, mat=[1, 2])
+      sig  = 0.0_wp
+      deps = 0.0_wp
+      deps(1, :) = -1.0e-4_wp
+      do step = 1, 100
+         call update_stress(materials, deps, INTEGRATION_EULER, sig)
+      end do
+
+      ! 1%: the model rounds the corners of the yield surface a little
+      call check(error, all(abs(sig(2, :)/sig(1, :) - expected) < 0.01_wp*expected), "wrong sideways stress")
+      if (allocated(error)) return
+      call check(error, materials(1)%state(10, 1) == 0.0_wp .and. materials(2)%state(10, 1) > 0.0_wp, &
+                 "only the soil with nu = 0.2 may yield")
+   end subroutine test_stress_k0
 
 end module test_material

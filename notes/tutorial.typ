@@ -733,7 +733,7 @@ node is not even defined, since the slope jumps there. Strain smoothing does map
 - Time step: the user knew the method and skipped the numbers: $c = 10$, $Delta t < h \/ c = 0.01$, $T = 4 L \/ c =
   0.4$, so at least 40 steps per period. The example uses half the limit, 80 per period.
 
-=== Step 6 code: `example/vibrating_bar.f90`
+=== Step 6 code: `example/elastic_bar/vibrating_bar.f90`
 
 Setup, recording, CSV and plots are written; the loop body is left for the user. 10 cells, 2 particles per cell,
 $v_0 = 0.1$ in the first mode, 3 periods, `flip_fraction = 1`. It prints the largest relative change in total energy
@@ -783,7 +783,7 @@ PIC for 20 periods, loses 99.9% of the energy and the tip motion dies away, as e
 
 === MUSL (added by Claude at the user's request, 2026-12-21)
 
-`example/vibrating_bar.f90` has `scheme = "usl"` or `"musl"`. The second P2G reuses the existing routines:
+`example/elastic_bar/vibrating_bar.f90` has `scheme = "usl"` or `"musl"`. The second P2G reuses the existing routines:
 `particles_to_grid` with the new velocities, then `update_grid` with zero force, which gives momentum over mass with
 fixed and empty nodes zeroed. The strain uses that velocity (`grid_vel_strain`); the move keeps `grid_vel`.
 
@@ -811,15 +811,15 @@ there. It is exact only when the boundary lies on grid nodes (lines in 2D).
 === 1D wrappers, external force and free fall (added by Claude at the user's request, 2026-12-24)
 
 - `src/mpm_model_1d.f90`: `create_grid`, `create_particles` and `step_motion`, so that an example holds only what is
-  specific to it. The stress update stays in the example. `example/vibrating_bar_wrapped.f90` gives the same CSV as
+  specific to it. The stress update stays in the example. `example/elastic_bar/vibrating_bar_wrapped.f90` gives the same CSV as
   `vibrating_bar.f90`, byte for byte.
 - `external_force` maps `particles%f_ext` to the nodes, $f_i^"ext" = sum_p N_i (x_p) f_p$. Zero unless set.
-- `example/free_fall.f90`: a block falling under gravity, with an animation. The strain stays at round-off ($4 times
+- `example/gravity/free_fall.f90`: a block falling under gravity, with an animation. The strain stays at round-off ($4 times
   10^(-16)$). It falls too far by $g t Delta t \/ 2$, because each move uses the velocity at the end of the step.
 
 === Step 7: the large-amplitude bar (set 2026-12-24)
 
-`example/large_bar.f90`: the vibrating bar with a larger $v_0$, so that particles cross cells. Setup, time loop, `cell_of`
+`example/elastic_bar/large_bar.f90`: the vibrating bar with a larger $v_0$, so that particles cross cells. Setup, time loop, `cell_of`
 and the crossing count were left for the user. 10 cells, `ppc` $= 2$, MUSL with FLIP, 3.25 periods, $0.5 h\/c$.
 
 #question *S7.1: at what $v_0$ does the first particle cross, and which one is it?*
@@ -1051,7 +1051,7 @@ Largest tip error in % of the exact amplitude, `ppc` $= 2$, MUSL, FLIP, 3.25 per
 *S9.4, answer given, correct:* build all three in time: damping, ramped gravity, and starting stress. Start with the starting stress, which is the $K_0$ method in 1D. For a slope the stress is not known beforehand, so 2D and 3D need at least one of the others.
 - #decided (2026-12-25, user) Starting stress first; damping and ramped gravity later, for 2D and 3D.
 
-*Exercise S9.5 (open):* fill in `set_gravity` and `set_static_stress` in `example/soil_column.f90`. Checked with a solved copy (10 m, $rho = 1800$, $M = 20$ MPa, 20 cells, 2 particles per cell):
+*Exercise S9.5 (open):* fill in `set_gravity` and `set_static_stress` in `example/gravity/soil_column.f90`. Checked with a solved copy (10 m, $rho = 1800$, $M = 20$ MPa, 20 cells, 2 particles per cell):
 #table(
   columns: (2.4fr, 1fr, 1fr, 1fr),
   table.header([*Start = sudden*], [*Exact*], [*Linear*], [*Quadratic*]),
@@ -1088,3 +1088,25 @@ Vertical direction $v$, both sideways directions $h$. Two facts: Hooke's law, an
 *S9.7, answer given, correct method (the user skipped the arithmetic):* solve the $M$ formula for $G$, and use the sideways stress formula with the known vertical stress.
 - $G = M (1 - 2 nu) \/ (2 (1 - nu)) = 5.714$ MPa. $K_0 = 0.4286$, so $sigma_h = 0.4286 times (-176.6) = -75.7$ kPa at the base.
 - Checked with critical-soil-models (gfortran): $G = 5.714$ MPa, $nu = 0.3$ and the strain $-rho g H \/ M$ give $-176.58$ vertically and $-75.68$ kPa sideways.
+
+=== Mohr--Coulomb soil column: does the base yield? (2026-12-26)
+
+*Question.* The 10 m column with $phi = 30 degree$ and $nu = 0.3$: does the soil at the base yield?
+
+*Answer given.* No (gut feeling): the sides are constrained, so the mean stress is high enough to raise the yield stress. "Otherwise all the 10 m hills with 30 deg friction would be falling down."
+
+*Review.* Right. The side constraint is the reason. Depth is not: with $c = 0$ strength and shear stress grow by the same factor, so every depth is equally close to yield. A hill has a free side, so its slope angle matters instead. The user asked for the calculation: with $sigma_3 = K_0 sigma_1$, yield needs $sin phi = (1 - K_0) \/ (1 + K_0)$, so $23.6 degree$ for the elastic $K_0 = nu \/ (1 - nu) = 0.43$, and $19.5 degree$ for Jaky's $K_0 = 1 - sin phi' = 0.5$. Both are below $30 degree$.
+
+#insight Turned around: yielding holds $sigma_h \/ sigma_v$ at $K_a = (1 - sin phi) \/ (1 + sin phi) = 1\/3$. Loaded from zero stress, the column yields if $nu \/ (1 - nu) < 1\/3$, so if $nu < 0.25$, whatever its height.
+
+*Checked* with `example/soil_models/soil_column_mc.f90`: gravity ramped up over 10 periods, $c = 0.1$ kPa, no dilation, elastic constrained modulus 20 MPa.
+#table(
+  columns: 5,
+  table.header([$nu$], [*Elastic $K_0$*], [*Expected ratio*], [*MPM, base*], [*Yielded*]),
+  [0.3], [0.429], [0.429], [0.4286], [0 of 40],
+  [0.2], [0.250], [0.333], [0.3343], [39 of 40],
+)
+- The small difference from $1\/3$ is mostly the rounded corners of the yield surface in the soil model.
+- The yielding column also settles 11% more. Without plastic volume change its modulus drops from 20 to $9 K \/ 5 = 18$ MPa, with $K$ the bulk modulus, which predicts 11%.
+- Sudden gravity gives the same ratios on the first swing (peak 340 kPa).
+- #todo *Tension.* On the way back up, particles near the top are pulled apart. The soil has almost no strength there, and the stress update fails (hundreds of times; reported by the status codes). Fails less with more cohesion. A tension cut-off, or stress set to zero when particles separate, would be the proper fix.

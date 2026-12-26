@@ -17,7 +17,7 @@
   program that sets up and runs it, then plots the results in Fortran.
 - #decided Plotting uses `fplotlib`, pinned to a commit because it is version 0.1.0.
 - #proposed `test-drive` is used for tests. `critical-soil-models` is added at the soil column step.
-- #proposed Model scripts live in `example/`, one program per file, and write to `output/`, which
+- #decided (2026-12-26, user) `example/` has subfolders, grouped by what is tested: `elastic_bar`, `gravity`, `soil_models`, `plotting`. Model scripts live there, one program per file, and write to `output/`, which
   git ignores.
 - #decided (2026-12-19) LFortran is the default compiler, for its stricter checks. It needs
   `conda activate fpm` (originally a separate `lfortran` environment). By default it checks array bounds, rejects undeclared variables, and
