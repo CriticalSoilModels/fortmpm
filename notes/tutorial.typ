@@ -1123,3 +1123,23 @@ Vertical direction $v$, both sideways directions $h$. Two facts: Hooke's law, an
 - Mohr--Coulomb ($c = 0.1$ kPa) gives the same, starting from the elastic $K_0 = 0.43$ or Jaky's 0.5: nothing yields.
 - #insight The quadratic column starts slightly out of balance, only at the nodes next to the free surface and the wall. The particles do not integrate the quadratic shape functions exactly there. Calculated separately, the imbalance drops 4 times each time the particles per cell are doubled. Without damping the vibration does not die out.
 - For comparison, sudden gravity gives 0.88 m/s and 88 mm.
+
+== Step 10: two dimensions <sec-step10>
+
+Started 2026-12-26. #proposed order: shape functions, grid and node numbers, particle to grid and back, strain increments with shear, then two tests: a block in
+free fall, and the 1D bar as a 2D strip.
+
+=== S10.1 Shape functions in 2D
+
+*Task.* Linear shape functions, a square cell, a particle at 0.25 of the way across in $x$ and 0.5 of the way up in $y$. How many nodes does it touch, how do the 1D functions
+combine, and what do the weights add up to?
+
+*Answer given, correct* (user): it touches 4 nodes. Multiply the 1D shape functions: $N_1(x) N_1(y)$, $N_2(x) N_1(y)$, and so on, 4 values. They must add up to 1.
+
+*Review.*
+- With $N(x) = (0.75, 0.25)$ and $N(y) = (0.5, 0.5)$, the weights are 0.375, 0.125, 0.375, 0.125, which add up to 1.
+- Why always 1: the sum of the products is the product of the sums, $(N_1(x) + N_2(x)) (N_1(y) + N_2(y)) = 1 dot 1$.
+- The same works for the quadratic functions: $3 times 3 = 9$ nodes.
+- #proposed Order as in the answer: $x$ runs fastest, bottom row first.
+
+*S10.2* (open). The gradients of the first node's shape function, $partial N \/ partial x$ and $partial N \/ partial y$, for the same particle with $h = 1$ m. And what must each add up to over the 4 nodes?
