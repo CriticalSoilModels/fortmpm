@@ -300,6 +300,7 @@ recommendation and becomes decided once it is agreed or implemented.
       [LFortran], [0.50 s], [0.09 s], [0.14 s],
     )
   - gfortran still runs `do concurrent` in one thread, also with `-ftree-parallelize-loops=14`. LFortran runs it in parallel with `--openmp`.
+  - #question (user) *Can `do concurrent` really not share the work out?* The standard has no scheduling option; the compiler decides. LFortran's time matches OpenMP with equal blocks (`static`): 0.13 to 0.14 s both, against 0.09 s for `dynamic, 64`. Dealing the particles out by hand (1, 15, 29, ...) so that every block has the same mix did not help: 0.13 to 0.17 s. So the uneven particles alone don't explain the gap. Likely cause (not tested by itself): this laptop's cores run at 4.9, 3.8 or 2.1 GHz (Core Ultra 7 165U), so with equal blocks the fast cores wait for the slow ones. On a machine with equal cores the gap may be smaller.
   - `do concurrent` must call `euler_substep` or `cutting_plane` directly: `integrate_stress` is not pure, and the implicit method cannot be used.
   - #proposed Keep OpenMP for this loop until gfortran can run `do concurrent` in parallel, or until we try a GPU.
 - #decided (2026-12-26, user) *Pixi instead of conda*, here and in other projects from now on. `pixi.toml` lists the tools, flags and tasks; `scripts/activate.sh` finds the LFortran development build.
