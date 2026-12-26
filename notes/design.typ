@@ -186,3 +186,47 @@ recommendation and becomes decided once it is agreed or implemented.
   - *In 2D and 3D:* call the same 1D routine once per direction and multiply, $N = N_x N_y N_z$. Store only the 1D values (3 directions, `max_shp` each), not all the products. Quadratic: 9 nodes per
     particle in 2D, 27 in 3D, against 4 and 8 for linear. Loop over nodes rather than use `i:last`, since the nodes are no longer consecutive.
   - Limit: only for grids of rectangular cells. Triangles, CPDI and curved patches need another routine.
+- #decided (2026-12-25, user) *Ghost nodes on every side of every grid*, for any basis. In 2D and 3D we cannot control where the particles go. One layer is enough for linear, quadratic and cubic.
+  - #proposed Every side has a boundary type: _fixed_ (every velocity component mirrored with opposite sign), _roller_ (only the normal component; the tangential one is mirrored with the same sign) or
+    _open_ (no condition; particles that leave are switched off). In 1D fixed and roller are the same.
+  - #superseded (2026-12-25, same day) `x0` as the position of the ghost node, with a separate start and end of the domain.
+  - #decided (2026-12-25, user's idea, done) *Grid arrays run from `1 - n_ghost` to `nn + n_ghost`.* Real nodes are 1 to `nn`, the ghosts are 0 and `nn + 1`, and `x0` is still the wall. So the shape functions, `is_inside` and the
+    node numbers in models do not change: near the left wall `nint` already gives 0.
+  - Trap: a dummy argument `grid_vel(:)` starts at 1 again inside the routine, whatever the caller used, and the compiler says nothing. Declare every grid array as `grid_vel(1-n_ghost:nn+n_ghost)`.
+    Checked in a small program with LFortran and gfortran: both keep the bounds when declared, and both shift by one with `(:)`.
+  - Ghost nodes give a particle near an edge all its nodes. They do not stop it from leaving: the boundary type decides what happens then.
+  - #decided (user) `N_GHOST` is one global constant, the most any basis needs, like `max_shp`. Set by the basis it would have to be passed to every routine, because the array bounds use it.
+  - A B-spline of degree $k$ needs $floor(k \/ 2)$ ghost layers when the wall is on a node: linear 0, quadratic 1, cubic 1, quartic and quintic 2. So `n_ghost = 1` covers everything planned.
+- #question (user, 2026-12-25) *Do `fold_ghosts` and `mirror_ghosts` scale to 2D?* The rule does, the 1D code does not. #decided Write the 1D version now and return to it when 2D starts.
+  - #proposed In 2D: one boundary type per side, and the same rule applied along each row of nodes on that side, separately for each velocity component. Doing $x$ and then $y$ takes care of the corners.
+  - Only for the straight edges of the grid. Walls inside the grid, sloping or curved, need contact at the real surface (@sec-piston).
+- #decided (2026-12-25, user) *No redesign of the types yet.* First find out how fortMPM will interface with other codes. Ideas from SELF, and the questions to answer first, are in @sec-self.
+
+== How fortMPM connects to other codes <sec-interfaces>
+
+#decided (2026-12-25, user)
+- *Everything is in Fortran.* No Python interface.
+- *fortMPM sets up and solves the MPM model.* That is its only job.
+- *A separate Fortran multiphysics solver comes later.* It calls fortMPM's routines to connect the models. Other models may call them too.
+- *Soil behaviour comes from critical-soil-models* (CSM), which may be changed along the way to suit MPM.
+
+#proposed What follows for fortMPM:
+- The multiphysics solver owns the time loop, so *one step must be callable by itself*. `step_motion` already is. A `run` routine is only a convenience.
+- It must be able to act between the parts of a step, for example to add a contact or fluid force to the grid before `update_grid`. Today `step_motion` does the whole step in one call.
+- It needs the largest stable step from each model, to choose a common one.
+- No global state, so that two MPM models can exist at once. True today.
+- Library routines should report a failure to the caller. Today `step_motion` uses `error stop`, which would end the whole coupled run.
+- Since the caller is Fortran, our types can be passed directly.
+
+*critical-soil-models today* (read 2026-12-25):
+- `integrate_stress(model, sig, deps, method)` does one point at a time, with 6 components. Tension positive, order 11, 22, 33, 12, 13, 23, the same as planned here.
+- The model object also holds the state of the point, so each particle's state must be loaded and saved around the call.
+- For a 1D column, `deps = [deps_11, 0, 0, 0, 0, 0]`. It then needs all of `sig(6)` per particle, since the side stresses matter for yield.
+- Checked with a scratch program: $G = 1000$, $nu = 0.25$, $epsilon_11 = -0.001$ gives $-3, -1, -1$, as it should. gfortran works. LFortran works with the committed version, but not with the working copy: `fortnum`, new there for the
+  implicit integrator, does not compile (`ldh` used before its declaration).
+
+#proposed Changes to CSM, when we need them:
++ A routine for many particles, `sig(6, np)` and `state(n_state, np)`, on its plain functions. Its `ARCHITECTURE.md` already plans for this.
++ Make `fortnum` optional, or get it fixed, so that LFortran still builds.
++ The wave speed of a model, for the time step.
+

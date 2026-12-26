@@ -810,3 +810,69 @@ any time between 2% and 10% strain:
 - *Cost, estimate, not measured* (5 mm cells, probe 9 cm across, 0.3 m of contact, 2 points per cell and direction): 2D axisymmetric about 120 points against 80 000 particles; 3D about 13 000 against 50 million.
   With 10 passes that is about 1.5% and 0.3% as many point visits as particles. On a GPU the passes need colouring or averaging, so the real cost can be higher.
 - *Not tested:* the explicit impulse version with many points, friction or a cone. Too many points per cell may lock the soil.
+
+=== Graph network surrogates of MPM (Kumar's group) <sec-gns>
+
+Looked up 2026-12-25 for the real-time goal. The first is in Zotero, the others are open on arXiv. Abstracts, set-up, timing and limitations were read, not the full papers.
+#table(
+  columns: (1.9fr, 3.3fr),
+  table.header([*Paper*], [*What it adds*]),
+  [Kumar and Vantassel (2023), #link("https://doi.org/10.21105/joss.05025")[10.21105/joss.05025]], [The open code, GNS (PyTorch, MIT licence). Trained on Taichi MPM for sand and SPH for water],
+  [Choi and Kumar (2023), #link("https://arxiv.org/abs/2305.05218")[arXiv 2305.05218]], [Granular column collapse and barriers, trained on CB-Geo MPM. Timings below],
+  [Kumar and Choi (2023), #link("https://arxiv.org/abs/2309.13348")[arXiv 2309.13348]], [Hybrid: alternate GNS and MPM steps, so that MPM restores the conservation laws. 20 to 24 times faster than MPM alone],
+  [Choi and Kumar (2024), #link("https://arxiv.org/abs/2401.13695")[arXiv 2401.13695]], [Differentiate through the network to find friction angle, starting velocity or barrier positions from a runout],
+)
+- *How it works:* each particle is a node, joined to its neighbours. From the last five velocities the network predicts the acceleration, and the positions follow. One step is 0.0025 s, far longer than an MPM step.
+- *Accuracy:* runout errors of 0.1 to 5.7% for column shapes not in the training set.
+- *Training:* about 15 days for the 2D model.
+- *Speed* (2305.05218, Table 4), time per 0.0025 s step in 2D, MPM on 56 cores against GNS on one A100 GPU:
+#table(
+  columns: (1fr, 1fr, 1fr, 1fr, 1.3fr),
+  table.header([*Particles*], [*MPM (s)*], [*GNS (s)*], [*Speed-up*], [*GNS against real time*]),
+  [3 600], [37], [0.050], [740], [20 times too slow],
+  [40 000], [227], [0.616], [369], [246 times too slow],
+  [90 000], [596], [1.515], [393], [606 times too slow],
+)
+- #insight The last column is our own division by 0.0025 s. *A surrogate can be hundreds of times faster than MPM and still not run in real time.*
+- The speed-up depends on the baseline: soil with $E = 2$ GPa, which forces very small MPM steps, on CPUs. They note that GPU MPM is 5 to 10 times faster than their CPU code. The first paper states 5000 times, but its own times, 2.5 hours and 20 s, give 450.
+- *Limits they state:* errors outside the training data, and memory when differentiating (about 20 000 particles on a 16 GB GPU).
+- *Alternative, also in Zotero:* NeuralMPM (Sharabi et al. 2024, #link("https://arxiv.org/abs/2408.15753")[arXiv 2408.15753]) keeps the MPM grid and lets a network do the grid update, so there is no graph to build. The authors report hours of training instead of days, and
+  faster prediction: 600 steps of a small water problem in 0.61 s, against 8.3 s for GNS (their Table 2). If a step is 0.0025 s, as in Choi and Kumar (not checked), that is faster than real time.
+- #proposed For us: make the solver fast first. Then try the hybrid, or a network on the grid. Positions alone are not enough for the PFFP: the surrogate must also give the force on the probe.
+- #todo Fitting soil parameters to PFFP decelerations through a differentiable surrogate, as in 2401.13695.
+
+=== A library for strings and printing
+
+#question (user, 2026-12-25) Is there a stable Fortran library, so that the prints in the examples look simpler? Tried in a scratch project with gfortran 15.2 and LFortran 0.71:
+- *stdlib* (`to_string`): the community standard and maintained, but it does not link with LFortran (undefined `to_string` symbols). It works with gfortran.
+- *M_strings* 2.0.1 (`str`, `fmt`): works with both compilers.
+- #proposed Our own `print_value(label, value, unit)`, about 45 lines and no dependency. It also lines the values up, which neither library call does by itself.
+
+=== What to take from SELF for our types <sec-self>
+
+#question (user, 2026-12-25) How does SELF (`/home/jmoore/SELF`, Fluid Numerics, spectral elements) design its models and grid, and what should we copy? Read: `SELF_Model`, `SELF_Data`, `SELF_Mesh_1D`, `SELF_Geometry_1D`, `SELF_DGModel1D_t`,
+`SELF_Burgers1D_t`, the Burgers example, and part of the GPU code.
+
+#decided (2026-12-25, user) *Not now.* We don't know well enough yet how fortMPM will interface with other codes, and that should shape the types. Until then `grid_1d_t` and `particles_1d_t` stay as they are. The table below is a list of ideas to come back to, not a plan.
+
+*How it is built:* `Model` (abstract: time, step size, time loop, output) #sym.arrow `DGModel1D_t` (mesh, fields, the numerics) #sym.arrow `Burgers1D` (the physics: only a few overridden functions) #sym.arrow the user's own case. The mesh is a separate object that the model points to.
+#table(
+  columns: (1.5fr, 0.8fr, 3fr),
+  table.header([*Idea in SELF*], [*Worth copying?*], [*For fortMPM*]),
+  [Procedures belong to the type: `mesh%Init`], [Yes], [`grid%init(...)`, `particles%init(...)`],
+  [One model object with `t`, `dt` and a time loop], [Yes], [`model%run(t_end)` replaces the loop in every example],
+  [New physics by overriding one function], [Yes], [`material_t` with one deferred `update_stress`; elastic first, critical-soil-models later],
+  [Empty hooks, such as `PreTendency`], [Yes], [`before_step` and `after_step`, for loads and recording],
+  [Boundary type per side, as named constants], [Yes], [`BC_FIXED`, `BC_ROLLER`, `BC_FREE`: the side types already planned for 2D],
+  [Loop over the arrays inside the methods], [No], [Kernels keep taking plain arrays: simple to test, and to move to a GPU],
+  [Type for every field (`Scalar1D`, ...)], [No], [Needed there for interpolation inside each element. Ours are plain arrays],
+  [Second version of the types with C++ GPU kernels], [No], [Try `do concurrent` first],
+  [Base type holds 1D, 2D and 3D versions of every hook], [No], [`grid_1d_t` and `grid_2d_t` each with their own],
+  [Pointers to the mesh, and `Free` for everything], [No], [Allocatable components, which Fortran frees itself],
+)
+- One possible shape: `model_1d_t` holds `grid`, `particles` and `material`, plus `t`, `dt`, `scheme` and `flip_fraction`.
+- Call `update_stress` once per step with all the particles, not once per particle, so that the lookup of which material it is costs nothing.
+- `_t` means something else there: the shared base of a CPU and a GPU version. Ours just marks a type, as in CSM.
+- Checked in a scratch project: type-bound procedures, an abstract material, a `class` component and an overridden hook work in LFortran 0.71 and gfortran 15.2.
+- Possible bug in SELF: the right boundary in `SELF_DGModel1D_t.f90` (lines 357 and 419) tests `bcid(1)`, the left side's type, where `bcid(2)` seems meant. Read only, not run.
+- The questions about other codes were answered the same day: everything in Fortran, and a later multiphysics solver calls fortMPM. See @sec-interfaces. #todo Come back to the types once critical-soil-models is connected.

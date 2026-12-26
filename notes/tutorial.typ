@@ -58,6 +58,17 @@ MLS-MPM.
 *D. Water and sediment:* weakly compressible water, then fractional step or mixed if needed; flume-scale waves and
 sediment as a 2D slice against flume tests; bed consolidation for soft mud.
 
+*E. Real time: fortMPM as a game engine* (user's long-term goal, added 2026-12-25; not started)
++ *Goal:* fast enough to play with, using the real solver, a surrogate model, or both.
++ *Measure first:* particle updates per second on one core, then all cores, then a GPU.
++ *What it takes* (estimate): the 2D dry sand impact has 80 000 particles and a step of about 17 µs, half the limit for 5 mm cells. That is 60 000 steps per simulated second, or about $5 dot 10^9$ particle
+  updates per second. A saturated soil needs about ten times more.
++ *Cheaper first:* coarser grid, softer material (slower waves, larger steps), implicit steps, active cells only, single precision. Softer material is fine for a game, not for research results.
++ *Surrogate:* a graph neural network trained on fortMPM runs, as Kumar's group does with CB-Geo. See @sec-gns.
++ *Automatic differentiation:* gradients through the solver, for fitting soil parameters to PFFP data, design, and training a network together with the solver. A surrogate trained on stored runs does not need it.
+  Which tools work with Fortran is not checked.
++ *Keep possible now:* pure kernels on plain arrays, no hidden state, precision set by `wp`, and output that can be used as training data.
+
 *Implicit (added 2026-12-24):* goal, recreate Chandra et al. (2024a, b). Newton loop in 1D, then displacement-pressure in 1D, 2D fluid, 2D
 porous, and one 3D test. Order and reasons in @ch-discussion.
 
@@ -690,7 +701,7 @@ The user asked whether `update_particles` should also update the velocity, and a
 - The velocity stays in `update_particle_velocity`: PIC, FLIP and the blend are already there, and the strain and
   position both use the grid velocity, not the particle's.
 - `update_strain` (strain increment, total strain, volume) and `move_particles` are in `src/mpm_g2p.f90`.
-  `update_stress_elastic(depsp, young, sigp)` is in `src/mpm_stress.f90`. It sees no grid, only the strain
+  `update_stress_elastic(deps, young, sig)` is in `src/mpm_stress.f90`. It sees no grid, only the strain
   increment, like `integrate_stress(model, sig, deps, ...)` in critical-soil-models, which will replace it.
 - #insight The split also fits the update schemes: USF updates the stress _before_ the grid update, USL after,
   MUSL after a second P2G. Separate routines let the time loop call them in any order.
@@ -901,7 +912,7 @@ jarring.
 #question *S8.1: when the refinement table is rerun with quadratic B-splines, what happens to the 25.3% (80 cells, $v_0 = 0.1$)?*
 
 *Prediction (user, 2026-12-24, before any code):* it shrinks a lot but does not disappear, since there are other errors. Crossing a node
-changes the gradient linearly instead of as a step. _To be scored after the run._
+changes the gradient linearly instead of as a step. *Scored 2026-12-25: right.* 25.3% became 0.69%, see @sec-s81.
 
 #question *S8.2: do particles get out of order in memory?*
 
@@ -985,3 +996,91 @@ Written by the user with array slices instead of a loop, `grid_mass(n_id:n_id_ri
 
 *Answer given, correct:* $v_"ghost" = -v_2$. The material on the other side of the wall pushes or pulls in the opposite direction.
 - *Review.* It is a mirror image: the material beyond the wall always moves opposite to the material inside, so the wall between them stays still. Then $v_"wall" = 1/8 (-v_2) + 3/4 dot 0 + 1/8 v_2 = 0$.
+
+#question *S8.7: the ghost node has mass 1 and momentum $-2$, node 2 has mass 3 and momentum 10, and $v_"ghost" = -v_2$. What is $v_2$?*
+
+*Answer given, correct:* mass 4, momentum 12, $v_2 = 3$ (so $v_"ghost" = -3$).
+- *Review.* The mass adds up. Momentum changes sign when it is moved to node 2, $10 - (-2) = 12$, and so does the force. Ignoring the ghost would give $10\/3$ instead of 3.
+- With linear functions no particle reaches the ghost node, so its mass is zero and the rule reduces to $v_1 = 0$, as now. One routine covers both.
+
+*Exercise S8.8 (done 2026-12-25):* `fold_ghosts` and `mirror_ghosts` in `src/mpm_grid.f90`, two TODOs each. Written by the user, correct at the first review: all 65 tests pass.
+- Grid arrays now run from `1 - N_GHOST` to `nn + N_GHOST` in every routine. The linear examples give exactly the same output as before.
+- `step_motion` already calls both routines around each grid update. They act only where `is_fixed(1)` or `is_fixed(nn)` is true, so models do not change.
+- #insight Checked with a solved scratch copy, small vibration ($v_0 = 0.001$), 20 periods. Frequency error for 10, 20 and 40 cells:
+  linear $-0.31$, $-0.08$, $-0.02$ %; quadratic $-0.61$, $-0.15$, $-0.04$ %. Both are second order, so the wall rule works. Quadratic is about twice as far off here, probably because the lumped mass is
+  spread over more nodes (not proven). So B-splines should help when particles cross cells, not in this test.
+
+==== The refinement table again, with quadratic B-splines <sec-s81>
+
+Largest tip error in % of the exact amplitude, `ppc` $= 2$, MUSL, FLIP, 3.25 periods. Run in a scratch program; its linear results match the earlier table.
+#table(
+  columns: 7,
+  table.header([Cells], [$v_0 = 0.04$ linear], [quadratic], [$v_0 = 0.1$ linear], [quadratic], [$v_0 = 0.5$ linear], [quadratic]),
+  [10], [5.85], [11.7], [5.93], [11.9], [37.4], [12.4],
+  [20], [1.47], [2.95], [1.52], [3.06], [34.2], [4.62],
+  [40], [0.37], [0.88], [3.29], [1.14], [135.6], [3.38],
+  [80], [0.14], [0.37], [*25.3*], [*0.69*], [241.3], [4.00],
+)
+- #insight With crossings, quadratic wins by far: 37 times better at 80 cells and $v_0 = 0.1$. The error now falls as the grid is refined.
+- #insight Without crossings, linear is two to three times better, as in the small vibration test.
+- At $v_0 = 0.5$ the tip error stops improving at about 4%. Part of that may be the exact solution, which is for small strain (the strain reaches 5%).
+- *Stress is less settled.* The largest stress error of any particle at $v_0 = 0.5$ is 9.4, 10.5 and 29% of the peak for 20, 40 and 80 cells (linear: 152, 227 and 325%). The tip looks fine while single particles do
+  not. A likely cause is the integration error of S7.3, since the particles are unevenly spaced.
+- #insight The vibrating bar with quadratic B-splines is now in the tests (67 in total). One halves the cells without crossings and needs the error to drop by more than 3.5. The other has 20 cells and $v_0 = 0.5$, where
+  particles cross cells: it needs a tip error below 6% (linear gives 34%). The second fails if the basis is switched to linear or the ghost rule is removed.
+
+== Step 9: gravity and a soil column <sec-step9>
+
+#question *S9.1: a column of density $rho$ is at rest under gravity. What is the stress at depth $d$ below the surface, and what sign does it have?*
+
+*Answer given, correct:* $sigma = -rho g d$, negative because tension is positive.
+
+#question *S9.2: gravity is switched on suddenly, with zero stress in the column. Does the stress settle to $-rho g d$?*
+
+*Answer given, correct:* no. Without damping, numerical or applied, it does not settle: the column oscillates up and down.
+- *Review.* It swings about the static answer, $-rho g d$, because gravity's work has nowhere to go. In our code FLIP has very little numerical damping and PIC has a lot, so `flip_fraction` decides whether it dies out.
+
+#question *S9.3 (open): how large does the compression at the base get during the swing, compared with $rho g H$?*
+
+#question *S9.4 (open): how do we get a column that starts at rest, as the seabed must before the penetrometer arrives?*
+
+*S9.3, answer given:* the base goes down until the spring's force equals the weight above it, $x = W \/ k$, with $k$ from the oedometric modulus.
+- *Review.* That is the balance point, not the lowest point. The column arrives there still moving, so it overshoots. Energy: $W x = 1/2 k x^2$ gives $x = 2 W \/ k$, so the base reaches $-2 rho g H$.
+  Using the oedometric (constrained) modulus is right, since nothing moves sideways in 1D.
+
+*S9.4, answer given, correct:* build all three in time: damping, ramped gravity, and starting stress. Start with the starting stress, which is the $K_0$ method in 1D. For a slope the stress is not known beforehand, so 2D and 3D need at least one of the others.
+- #decided (2026-12-25, user) Starting stress first; damping and ramped gravity later, for 2D and 3D.
+
+*Exercise S9.5 (open):* fill in `set_gravity` and `set_static_stress` in `example/soil_column.f90`. Checked with a solved copy (10 m, $rho = 1800$, $M = 20$ MPa, 20 cells, 2 particles per cell):
+#table(
+  columns: (2.4fr, 1fr, 1fr, 1fr),
+  table.header([*Start = sudden*], [*Exact*], [*Linear*], [*Quadratic*]),
+  [Largest compression at the base (kPa)], [353], [345], [340],
+  [Largest settlement of the top (mm)], [88.3], [88.3], [87.9],
+)
+The two MPM values are for the lowest particle, slightly above the base (at rest $-174.4$ there, $-176.6$ at the base).
+- #insight With `start = "k0"`, linear stays still to round-off, but quadratic trembles at 5 mm/s, about 0.6% of the speed of the sudden start. The forces are out of balance only next to the base (1/32 of a cell's weight) and at the free
+  surface (1/64). Everywhere else they balance exactly.
+  With 2, 4 and 8 particles per cell the tremble is 5.3, 1.4 and 0.5 mm/s, so it is an integration error: too few particles where the material ends or meets the wall.
+
+*S9.5, first attempt:* gravity and the depth are right. The stress divided the mass by `soil%v`, the velocity, instead of `soil%vol`, the volume. The velocity is zero at the start, so every stress was $-infinity$ and the first step
+crashed with an array index of $-2147483648$, in `particles_to_grid` and far from the cause. With `soil%vol` it gives the expected results.
+- Using mass over volume for the density is fine at the start of the run, and it would still work if the density varied between particles.
+- #insight An index of $-2147483648$ nearly always means that a position became NaN or infinite. Look for a division by zero earlier on.
+- #decided (2026-12-25, done) Renamed `particles%v` to `particles%vel`, to match `grid%vel` and to be harder to confuse with `vol`.
+
+*S9.5, done (2026-12-25):* fixed by the user. With `start = "sudden"` the lowest particle reaches $-339.9$ kPa and the top settles 87.9 mm, as in the solved copy.
+
+==== The constrained modulus from $G$ and $nu$
+
+#question *S9.6 (user asked to be walked through it): what is $M$ in terms of $G$ and $nu$, and what are the sideways stresses?*
+
+Vertical direction $v$, both sideways directions $h$. Two facts: Hooke's law, and no sideways strain.
++ Sideways strain: $epsilon_h = (sigma_h - nu (sigma_h + sigma_v)) \/ E = 0$, so $sigma_h = nu / (1 - nu) sigma_v$. This ratio is $K_0$ of an elastic soil.
++ Vertical strain: $epsilon_v = (sigma_v - 2 nu sigma_h) \/ E$. Insert step 1: $epsilon_v = sigma_v / E (1 - (2 nu^2)/(1 - nu)) = sigma_v / E ((1 + nu)(1 - 2 nu))/(1 - nu)$.
++ $M = sigma_v \/ epsilon_v = E (1 - nu) / ((1 + nu)(1 - 2 nu))$.
++ With $E = 2 G (1 + nu)$: $ M = (2 G (1 - nu))/(1 - 2 nu) $
+- Check: $G = 1000$, $nu = 0.25$ gives $M = 3000$ and $K_0 = 1\/3$. critical-soil-models gave $-3, -1, -1$ for a strain of $-0.001$ (@sec-interfaces).
+- #insight As $nu$ approaches 0.5, $M$ grows without limit: nothing can move sideways and the volume cannot change, so the soil cannot compress. Saturated undrained soil is close to this, hence its small time step.
+
+#question *S9.7 (open): the column has $M = 20$ MPa. With $nu = 0.3$, what $G$ do we give critical-soil-models, and what is the sideways stress at the base at rest?*
