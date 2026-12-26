@@ -1173,5 +1173,19 @@ combine, and what do the weights add up to?
 
 *Review.* Nothing to change. The tests compare with the table of S10.2, check the sums (1 and 0) and compare the gradients with finite differences, for linear and quadratic. All 84 tests pass with both compilers.
 
-*S10.4* (open). Node numbers on a 2D grid. $5 times 4$ nodes ($x$, $y$), $h = 1$ m, first node at (0, 0), numbered from 1, left to right and row by row from the bottom.
+=== S10.4 Node numbers on a 2D grid
+
+*Task.* $5 times 4$ nodes ($x$, $y$), $h = 1$ m, first node at (0, 0), numbered from 1, left to right and row by row from the bottom.
 A particle at (2.25, 1.5), linear shape functions. (1) Column and row of its bottom left node? (2) Formula for the node number from column $i$ and row $j$? (3) The numbers of its four nodes?
+
+*Answer given* (user):
++ Column 3, row 2, which is node 8. _Correct._
++ "Are we going to store the array, or make a formula to calculate the node id dynamically? I'm not sure what the formula should be."
++ "Not fully the same, I think we have to go clockwise or counterclockwise. `shp(1:4)` goes 1,1 - 2,1 - 1,2 - 2,2. I think we need to switch the last two in the node id mapping." _The order of `shp` is right, but nothing needs switching._
+
+*Review.*
+- The formula: below row $j$ there are $j - 1$ full rows of $n_x$ nodes, then $i$ more. So the number is $(j - 1) n_x + i$. For column 3, row 2: $1 times 5 + 3 = 8$. Calculated, not stored: one multiplication and one addition.
+- The four nodes are 8, 9, 13, 14, in the order of `shp`.
+- #confusion Counterclockwise (8, 9, 14, 13) is the usual finite element order, where elements can have any shape and the order says which corners are neighbours. On a regular grid that is not needed. The only rule: entry `a` of the
+  weights and entry `a` of the node numbers are the same node. Switching only one would give node 14's weight (0.125) to node 13 (0.375).
+- #proposed Store the grid as one long list, `mass(node)`, `vel(2, node)`, not as a table `mass(i, j)`. Then the loops over nodes are the same in 2D and 3D. Only the function that calculates the node numbers knows the number of dimensions.
