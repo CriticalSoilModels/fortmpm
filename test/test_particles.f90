@@ -3,7 +3,8 @@
 module test_particles
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, linear, quadratic, update_strain, move_particles, update_stress_elastic
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, update_strain, move_particles, update_stress_elastic
+   use test_helpers, only: with_ghosts
    implicit none
    private
    public :: collect_particles
@@ -70,7 +71,7 @@ contains
       deps = 99.0_wp   ! leftovers from a previous step
       eps = eps_old
       vol = vol_old
-      call update_strain(xp, 0.0_wp, h, size(grid_vel), linear, grid_vel, 0.1_wp, deps, eps, vol)
+      call update_strain(xp, 0.0_wp, h, size(grid_vel), BASIS_LINEAR, with_ghosts(grid_vel), 0.1_wp, deps, eps, vol)
 
       write(error_unit, '(a, f5.2, a)') "       x0 = 0, h =", h, ", dt = 0.1"
       do j = 1, size(grid_vel)
@@ -113,7 +114,7 @@ contains
       integer  :: p, j
 
       x = xp
-      call move_particles(0.0_wp, h, size(grid_vel), linear, grid_vel, 0.1_wp, x)
+      call move_particles(0.0_wp, h, size(grid_vel), BASIS_LINEAR, with_ghosts(grid_vel), 0.1_wp, x)
 
       write(error_unit, '(a, f5.2, a)') "       x0 = 0, h =", h, ", dt = 0.1"
       do j = 1, size(grid_vel)
@@ -164,7 +165,7 @@ contains
       real(wp) :: deps(1), eps(1), vol(1)
       eps = 0.0_wp
       vol = 2.0_wp
-      call update_strain([2.25_wp], 0.0_wp, 1.0_wp, 5, quadratic, [1.0_wp, 2.0_wp, 4.0_wp, 8.0_wp, 16.0_wp], &
+      call update_strain([2.25_wp], 0.0_wp, 1.0_wp, 5, BASIS_QUADRATIC, with_ghosts([1.0_wp, 2.0_wp, 4.0_wp, 8.0_wp, 16.0_wp]), &
                          0.1_wp, deps, eps, vol)
       write(error_unit, '(a, 2f10.4)') "       deps: got, expected", deps(1), 0.35_wp
       write(error_unit, '(a, 2f10.4)') "       vol:  got, expected", vol(1), 2.7_wp
@@ -175,7 +176,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp) :: x(1)
       x = 2.25_wp
-      call move_particles(0.0_wp, 1.0_wp, 5, quadratic, [1.0_wp, 2.0_wp, 4.0_wp, 8.0_wp, 16.0_wp], 0.1_wp, x)
+      call move_particles(0.0_wp, 1.0_wp, 5, BASIS_QUADRATIC, with_ghosts([1.0_wp, 2.0_wp, 4.0_wp, 8.0_wp, 16.0_wp]), 0.1_wp, x)
       write(error_unit, '(a, 2f10.4)') "       x: got, expected", x(1), 2.75625_wp
       call check(error, abs(x(1) - 2.75625_wp) < tol, "wrong position")
    end subroutine test_move_quadratic

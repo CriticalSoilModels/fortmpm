@@ -1,12 +1,13 @@
 ! Large-amplitude bar: the vibrating bar again, but moving far enough that particles cross cells.
 ! Run with: fpm run --example large_bar
 !
-! Exercise. Fill in TODO 1 to 3; the rest is written. vibrating_bar_wrapped.f90 has the same structure.
-! Start with v0 = 0.1, where nothing crosses and the answer is known to be good, then raise v0.
+! Set basis to BASIS_LINEAR or BASIS_QUADRATIC below to compare the two. Each writes to its own folder,
+! output/large_bar/linear/ or output/large_bar/quadratic/.
 !
 ! The exact solution is for small strain. The largest strain is v0/c, so it is still close at v0 = 0.5 (5%).
 program large_bar
-   use fortmpm, only: wp, linear, grid_1d, particles_1d, create_grid, create_particles, step_motion, update_stress_elastic
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, &
+                      update_stress_elastic
    use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure, &
                        clf, axes, subplot2grid, subplots_adjust, vlines, add_rectangle, xlim, ylim, yticks, &
                        add_frame, save_animation
@@ -15,10 +16,13 @@ program large_bar
    ! Material and bar
    real(wp), parameter :: pi = acos(-1.0_wp)
    real(wp), parameter :: young = 100.0_wp, rho = 1.0_wp, bar_length = 1.0_wp
-   real(wp), parameter :: v0 = 1.0_wp                ! starting velocity amplitude: the number to play with
+   real(wp), parameter :: v0 = 0.5_wp                ! starting velocity amplitude: the number to play with
+
+   ! Shape functions
+   integer,  parameter :: basis = BASIS_QUADRATIC    ! BASIS_LINEAR or BASIS_QUADRATIC
 
    ! Resolution
-   integer,  parameter :: n_cells_bar = 10, ppc = 1000  ! cells in the bar, particles per cell
+   integer,  parameter :: n_cells_bar = 20, ppc = 100  ! cells in the bar, particles per cell
    real(wp), parameter :: h = bar_length/n_cells_bar
    integer,  parameter :: n_cells_extra = n_cells_bar/2  ! room past the free end for the bar to stretch into
 
@@ -28,8 +32,10 @@ program large_bar
    character(*), parameter :: scheme = "musl"        ! usl or musl
    real(wp), parameter :: flip_fraction = 1.0_wp     ! 0 = PIC, 1 = FLIP
 
-   type(grid_1d)      :: grid
-   type(particles_1d) :: bar
+   character(:), allocatable :: basis_name, folder   ! "linear" or "quadratic", and where the results go
+
+   type(grid_1d_t)      :: grid
+   type(particles_1d_t) :: bar
    integer, allocatable :: cell(:), cell_old(:)      ! the cell each particle is in, now and one step ago
 
    ! Results, one value per step
@@ -44,16 +50,20 @@ program large_bar
    integer  :: n_steps, step
 
    ! ---- Set up -------------------------------------------------------------------------------
+   basis_name = "linear"
+   if (basis == BASIS_QUADRATIC) basis_name = "quadratic"
+   folder = "output/large_bar/"//basis_name//"/"
+
    c       = sqrt(young/rho)
    omega   = pi*c/(2*bar_length)
    dt      = cfl*h/c
    n_steps = nint(n_periods*(2*pi/omega)/dt)
 
-   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar+n_cells_extra, basis=linear)
+   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar+n_cells_extra, basis=basis)
    grid%is_fixed(1) = .true.
 
    call create_particles(bar, x_left=0.0_wp, length=bar_length, np=n_cells_bar*ppc, rho=rho)
-   bar%v = v0*sin(pi*bar%x/(2*bar_length))
+   bar%vel = v0*sin(pi*bar%x/(2*bar_length))
 
    allocate(cell(bar%np), cell_old(bar%np))
    cell_old = cell_of(bar%x)
@@ -82,6 +92,7 @@ program large_bar
    end do
 
    ! ---- Results ------------------------------------------------------------------------------
+   print '(a)',            "shape functions: "//basis_name
    print '(a, f6.2, a, i0, a, i0)', "v0 =", v0, ", cells in the bar = ", n_cells_bar, ", steps = ", n_steps
    print '(a, i0)',        "cell crossings:                             ", crossings(n_steps)
    print '(a, f8.2, a)',   "largest tip error, of the amplitude:   ", &
@@ -111,13 +122,13 @@ contains
       time(k)      = k*dt
       tip_disp(k)  = bar%x(bar%np) - bar%x_start(bar%np)
       tip_exact(k) = v0/omega*sin(pi*bar%x_start(bar%np)/(2*bar_length))*sin(omega*time(k))
-      energy(k)    = 0.5_wp*sum(bar%m*bar%v**2) + 0.5_wp*sum(bar%vol*bar%sig*bar%eps)
+      energy(k)    = 0.5_wp*sum(bar%m*bar%vel**2) + 0.5_wp*sum(bar%vol*bar%sig*bar%eps)
       x_history(:, k)   = bar%x(::stride)
       sig_history(:, k) = bar%sig(::stride)
    end subroutine record
 
    subroutine make_plots()
-      call execute_command_line("mkdir -p output/large_bar")
+      call execute_command_line("mkdir -p "//folder)
 
       call figure()
       call plot(time, tip_exact, "k-", label="exact, small strain")
@@ -127,7 +138,7 @@ contains
       call title("Tip of the bar")
       call legend()
       call plot_grid(.true.)
-      call savefig("output/large_bar/tip.png")
+      call savefig(folder//"tip.png")
 
       ! Stress at the end of the run, against where each particle started
       call figure()
@@ -139,7 +150,7 @@ contains
       call title("Stress along the bar at the end")
       call legend()
       call plot_grid(.true.)
-      call savefig("output/large_bar/stress.png")
+      call savefig(folder//"stress.png")
 
       call figure()
       call plot(time, 100*(energy/energy(0) - 1), "b-")
@@ -147,7 +158,7 @@ contains
       call ylabel("change in total energy (%)")
       call title("Energy error")
       call plot_grid(.true.)
-      call savefig("output/large_bar/energy.png")
+      call savefig(folder//"energy.png")
 
       call figure()
       call plot(time, real(crossings, wp), "b-")
@@ -155,8 +166,8 @@ contains
       call ylabel("cell crossings so far")
       call title("Cell crossings")
       call plot_grid(.true.)
-      call savefig("output/large_bar/crossings.png")
-      print '(a)', "Wrote tip.png, stress.png, energy.png and crossings.png to output/large_bar/"
+      call savefig(folder//"crossings.png")
+      print '(a)', "Wrote tip.png, stress.png, energy.png and crossings.png to "//folder
    end subroutine make_plots
 
    subroutine make_animation()
@@ -167,7 +178,7 @@ contains
       character(100) :: filename
       integer :: frame, k, k_old
 
-      write(filename, '(a, f4.2, a, i0, a, i0, a)') "output/large_bar/v0_", v0, "_cells_", n_cells_bar, "_ppc_", ppc, ".gif"
+      write(filename, '(a, f4.2, a, i0, a, i0, a)') "v0_", v0, "_cells_", n_cells_bar, "_ppc_", ppc, ".gif"
       call figure(figsize=[8.0_wp, 5.0_wp], dpi=80.0_wp)
       k_old = 0
       do frame = 0, n_frames
@@ -176,8 +187,8 @@ contains
          call add_frame()
          k_old = k
       end do
-      call save_animation(trim(filename), fps=10.0_wp)
-      print '(a)', "Wrote "//trim(filename)
+      call save_animation(folder//trim(filename), fps=10.0_wp)
+      print '(a)', "Wrote "//folder//trim(filename)
    end subroutine make_animation
 
    subroutine draw(k, k_old)
@@ -219,7 +230,8 @@ contains
       call xlim(0.0_wp, x_max)
       call ylim(0.0_wp, 1.0_wp)
       call yticks([real(wp) ::])
-      write(label, '(a, f4.2, a, i0, a)') "t = ", time(k), ", cell crossings so far: ", crossings(k), " (orange: just crossed)"
+      write(label, '(a, f4.2, a, i0, a)') &
+         basis_name//", t = ", time(k), ", cell crossings so far: ", crossings(k), " (orange: just crossed)"
       call title(trim(label))
 
       panel = subplot2grid([4, 1], [1, 0], rowspan=3)

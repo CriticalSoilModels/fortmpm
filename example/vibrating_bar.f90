@@ -6,7 +6,7 @@
 !   u(x, t) = (v0 / omega) sin(pi x / (2 L)) sin(omega t)
 ! The total energy, kinetic plus strain, should stay at its starting value.
 program vibrating_bar
-   use fortmpm, only: wp, linear, particles_to_grid, internal_force, update_grid, update_particle_velocity, &
+   use fortmpm, only: wp, BASIS_LINEAR, N_GHOST, particles_to_grid, internal_force, update_grid, update_particle_velocity, &
                       update_strain, move_particles, update_stress_elastic, is_inside
    use fplotlib, only: plot, xlabel, ylabel, title, grid, legend, savefig, figure
    implicit none
@@ -29,13 +29,14 @@ program vibrating_bar
    real(wp), parameter :: min_mass = 1.0e-10_wp
 
    ! Particles
-   real(wp) :: xp(np), x_start(np), mp(np), vp(np), volp(np), epsp(np), sigp(np), depsp(np)
+   real(wp) :: xp(np), x_start(np), mp(np), vp(np), volp(np), eps(np), sig(np), deps(np)
 
    ! Grid
-   real(wp) :: grid_mass(nn), grid_mom(nn), grid_f(nn), grid_acc(nn), grid_vel(nn)
-   real(wp) :: grid_vel_strain(nn)                   ! grid velocity used for the strain
-   real(wp) :: zero_f(nn), grid_acc_unused(nn)       ! for the second P2G of MUSL
-   logical  :: is_fixed(nn)
+   ! The arrays also hold N_GHOST ghost nodes at each end. Linear shape functions never reach them.
+   real(wp), dimension(1-N_GHOST:nn+N_GHOST) :: grid_mass, grid_mom, grid_f, grid_acc, grid_vel
+   real(wp), dimension(1-N_GHOST:nn+N_GHOST) :: grid_vel_strain           ! grid velocity used for the strain
+   real(wp), dimension(1-N_GHOST:nn+N_GHOST) :: zero_f, grid_acc_unused   ! for the second P2G of MUSL
+   logical,  dimension(1-N_GHOST:nn+N_GHOST) :: is_fixed
 
    ! Results, one value per step
    real(wp), allocatable :: time(:), tip_disp(:), tip_exact(:), kinetic(:), strain_energy(:)
@@ -58,8 +59,8 @@ program vibrating_bar
    volp = bar_length/np                              ! unit cross-section
    mp   = rho*volp
    vp   = v0*sin(pi*xp/(2*bar_length))               ! first mode
-   epsp = 0.0_wp
-   sigp = 0.0_wp
+   eps = 0.0_wp
+   sig = 0.0_wp
 
    zero_f = 0.0_wp
 
@@ -81,31 +82,31 @@ program vibrating_bar
 
    do step = 1, n_steps
 
-      call particles_to_grid(xp, mp, vp, x0, h, nn, linear, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x0, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
 
       ! Writing internal force to grid_f since there is no external forcing
-      call internal_force(xp, volp, sigp, x0, h, nn, linear, grid_f)
+      call internal_force(xp, volp, sig, x0, h, nn, BASIS_LINEAR, grid_f)
 
-      call update_grid(grid_mass, grid_mom, grid_f, dt, is_fixed, min_mass, grid_acc, grid_vel)
+      call update_grid(nn, grid_mass, grid_mom, grid_f, dt, is_fixed, min_mass, grid_acc, grid_vel)
 
-      call update_particle_velocity(xp, x0, h, nn, linear, grid_vel, grid_acc, dt, flip_fraction, vp)
+      call update_particle_velocity(xp, x0, h, nn, BASIS_LINEAR, grid_vel, grid_acc, dt, flip_fraction, vp)
 
       select case (scheme)
       case ("usl")
          grid_vel_strain = grid_vel
       case ("musl")
          ! Second P2G. update_grid with zero force gives momentum/mass, with fixed and empty nodes zeroed.
-         call particles_to_grid(xp, mp, vp, x0, h, nn, linear, grid_mass, grid_mom)
-         call update_grid(grid_mass, grid_mom, zero_f, dt, is_fixed, min_mass, grid_acc_unused, grid_vel_strain)
+         call particles_to_grid(xp, mp, vp, x0, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
+         call update_grid(nn, grid_mass, grid_mom, zero_f, dt, is_fixed, min_mass, grid_acc_unused, grid_vel_strain)
       case default
          error stop "scheme must be usl or musl"
       end select
 
-      call update_strain(xp, x0, h, nn, linear, grid_vel_strain, dt, depsp, epsp, volp)
+      call update_strain(xp, x0, h, nn, BASIS_LINEAR, grid_vel_strain, dt, deps, eps, volp)
 
-      call update_stress_elastic(depsp, young, sigp)
+      call update_stress_elastic(deps, young, sig)
 
-      call move_particles(x0, h, nn, linear, grid_vel, dt, xp)
+      call move_particles(x0, h, nn, BASIS_LINEAR, grid_vel, dt, xp)
 
       do p_i = 1, np
          if (.not. is_inside(xp(p_i), x0, h, nn)) error stop "a particle left the grid"
@@ -129,7 +130,7 @@ contains
       tip_disp(k)      = xp(np) - x_start(np)
       tip_exact(k)     = v0/omega*sin(pi*x_start(np)/(2*bar_length))*sin(omega*time(k))
       kinetic(k)       = 0.5_wp*sum(mp*vp**2)
-      strain_energy(k) = 0.5_wp*sum(volp*sigp*epsp)
+      strain_energy(k) = 0.5_wp*sum(volp*sig*eps)
    end subroutine record
 
    subroutine write_csv()

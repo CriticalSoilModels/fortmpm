@@ -6,7 +6,7 @@
 ! The move uses the velocity at the end of the step, so after n steps, with t = n dt, the MPM block has fallen
 ! g t (t + dt) / 2: too far by g t dt / 2, which halves when dt is halved.
 program free_fall
-   use fortmpm, only: wp, linear, grid_1d, particles_1d, create_grid, create_particles, step_motion, update_stress_elastic
+   use fortmpm, only: wp, BASIS_LINEAR, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, update_stress_elastic
    use fplotlib, only: figure, clf, subplot, subplots_adjust, plot, add_rectangle, hlines, xlabel, ylabel, title, &
                        xlim, ylim, xticks, plot_grid => grid, legend, savefig, add_frame, save_animation
    implicit none
@@ -34,8 +34,8 @@ program free_fall
    integer,  parameter :: n_frames = 40, n_hold = 9  ! frames after the first, and extra copies of the last one
    real(wp), parameter :: fps = 12.5_wp
 
-   type(grid_1d)      :: grid
-   type(particles_1d) :: block
+   type(grid_1d_t)      :: grid
+   type(particles_1d_t) :: block
 
    ! Results, one value per step
    real(wp), allocatable :: time(:), height(:), height_exact(:), x_history(:,:)
@@ -48,7 +48,7 @@ program free_fall
    t_end   = sqrt(2*fall/g)
    n_steps = nint(t_end/dt)
 
-   call create_grid(grid, x0=0.0_wp, h=h, n_cells=nint(grid_top/h), basis=linear)
+   call create_grid(grid, x0=0.0_wp, h=h, n_cells=nint(grid_top/h), basis=BASIS_LINEAR)
    call create_particles(block, x_left=start_gap, length=block_length, np=np, rho=rho)
    block%f_ext = -block%m*g
 
@@ -64,7 +64,7 @@ program free_fall
 
    ! ---- Results ------------------------------------------------------------------------------
    print '(a, es10.3, a, i0)', "dt =", dt, ", steps = ", n_steps
-   print '(a, 2f10.5)',  "final velocity, MPM and exact:       ", sum(block%m*block%v)/sum(block%m), -g*time(n_steps)
+   print '(a, 2f10.5)',  "final velocity, MPM and exact:       ", sum(block%m*block%vel)/sum(block%m), -g*time(n_steps)
    print '(a, 2f10.5)',  "final height, MPM and exact:         ", height(n_steps), height_exact(n_steps)
    print '(a, 2es12.4)', "height error, and expected -g t dt/2:", height(n_steps) - height_exact(n_steps), &
       -g*time(n_steps)*dt/2

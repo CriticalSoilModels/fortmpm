@@ -2,7 +2,9 @@
 module test_g2p
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, linear, quadratic, pic_velocity, flip_velocity, update_particle_velocity, particles_to_grid
+   use fortmpm, only: wp, N_GHOST, BASIS_LINEAR, BASIS_QUADRATIC, particles_to_grid, &
+                      pic_velocity, flip_velocity, update_particle_velocity
+   use test_helpers, only: with_ghosts
    implicit none
    private
    public :: collect_g2p
@@ -12,6 +14,8 @@ module test_g2p
    ! S5.1: one cell with h = 1, node velocities 1 and 3, accelerations 0 and 10, dt = 0.1
    real(wp), parameter :: vel_s51(2) = [1.0_wp, 3.0_wp], acc_s51(2) = [0.0_wp, 10.0_wp]
    real(wp), parameter :: dt_s51 = 0.1_wp
+
+   real(wp), parameter :: NODAL(5) = [1.0_wp, 2.0_wp, 4.0_wp, 8.0_wp, 16.0_wp]   ! for the quadratic tests
 
 contains
 
@@ -37,7 +41,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp) :: vp(1)
       vp = 99.0_wp   ! PIC must not use the old velocity
-      call pic_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, linear, vel_s51, vp)
+      call pic_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, BASIS_LINEAR, with_ghosts(vel_s51), vp)
       call report_s51("PIC", -1.0_wp, vp(1), 1.5_wp)
       call check(error, abs(vp(1) - 1.5_wp) < tol, "wrong PIC velocity")
    end subroutine test_pic
@@ -46,7 +50,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp) :: vp(1)
       vp = 1.5_wp
-      call flip_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, linear, acc_s51, dt_s51, vp)
+      call flip_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, BASIS_LINEAR, with_ghosts(acc_s51), dt_s51, vp)
       call report_s51("FLIP", -1.0_wp, vp(1), 1.75_wp)
       call check(error, abs(vp(1) - 1.75_wp) < tol, "wrong FLIP velocity")
    end subroutine test_flip
@@ -59,7 +63,8 @@ contains
 
       do k = 1, size(fractions)
          vp = 1.5_wp
-         call update_particle_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, linear, vel_s51, acc_s51, dt_s51, fractions(k), vp)
+         call update_particle_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, BASIS_LINEAR, &
+                                       with_ghosts(vel_s51), with_ghosts(acc_s51), dt_s51, fractions(k), vp)
          expected = (1 - fractions(k))*1.5_wp + fractions(k)*1.75_wp
          call report_s51("blend", fractions(k), vp(1), expected)
          call check(error, abs(vp(1) - expected) < tol, "wrong blended velocity")
@@ -93,11 +98,11 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
-      real(wp) :: xp(np), vp(np), grid_vel(nn)
+      real(wp) :: xp(np), vp(np), grid_vel(1-N_GHOST:nn+N_GHOST)
 
       call random_particles(xp, x0, h, nn)
       grid_vel = 2.5_wp
-      call pic_velocity(xp, x0, h, nn, linear, grid_vel, vp)
+      call pic_velocity(xp, x0, h, nn, BASIS_LINEAR, grid_vel, vp)
 
       write(error_unit, '(a)')        "       200 random particles, every node at velocity 2.5"
       write(error_unit, '(a, 2f10.6)') "       smallest and largest particle velocity", minval(vp), maxval(vp)
@@ -108,13 +113,13 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
-      real(wp) :: xp(np), vp(np), vp_old(np), grid_acc(nn)
+      real(wp) :: xp(np), vp(np), vp_old(np), grid_acc(1-N_GHOST:nn+N_GHOST)
 
       call random_particles(xp, x0, h, nn)
       call random_number(vp)
       vp_old = vp
       grid_acc = 0.0_wp
-      call flip_velocity(xp, x0, h, nn, linear, grid_acc, 0.1_wp, vp)
+      call flip_velocity(xp, x0, h, nn, BASIS_LINEAR, grid_acc, 0.1_wp, vp)
 
       write(error_unit, '(a)')         "       200 random particles and velocities, every node with zero acceleration"
       write(error_unit, '(a, es10.2)') "       largest change in particle velocity", maxval(abs(vp - vp_old))
@@ -125,15 +130,16 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
-      real(wp) :: xp(np), mp(np), vp(np), grid_mass(nn), grid_mom(nn), grid_vel(nn)
+      real(wp) :: xp(np), mp(np), vp(np)
+      real(wp) :: grid_mass(1-N_GHOST:nn+N_GHOST), grid_mom(1-N_GHOST:nn+N_GHOST), grid_vel(1-N_GHOST:nn+N_GHOST)
 
       call random_particles(xp, x0, h, nn)
       call random_number(mp)
       vp = 0.0_wp
-      call particles_to_grid(xp, mp, vp, x0, h, nn, linear, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x0, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
       call random_number(grid_vel)
       grid_vel = 2*grid_vel - 1
-      call pic_velocity(xp, x0, h, nn, linear, grid_vel, vp)
+      call pic_velocity(xp, x0, h, nn, BASIS_LINEAR, grid_vel, vp)
 
       write(error_unit, '(a)')         "       200 random particles, random grid velocities"
       write(error_unit, '(a, f12.6)')  "       grid momentum, sum m_i v_i      ", sum(grid_mass*grid_vel)
@@ -145,16 +151,17 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp, dt = 0.1_wp
       integer,  parameter :: nn = 12, np = 200
-      real(wp) :: xp(np), mp(np), vp(np), vp_old(np), grid_mass(nn), grid_mom(nn), grid_acc(nn)
+      real(wp) :: xp(np), mp(np), vp(np), vp_old(np)
+      real(wp) :: grid_mass(1-N_GHOST:nn+N_GHOST), grid_mom(1-N_GHOST:nn+N_GHOST), grid_acc(1-N_GHOST:nn+N_GHOST)
 
       call random_particles(xp, x0, h, nn)
       call random_number(mp)
       call random_number(vp)
       vp_old = vp
-      call particles_to_grid(xp, mp, vp, x0, h, nn, linear, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x0, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
       call random_number(grid_acc)
       grid_acc = 2*grid_acc - 1
-      call flip_velocity(xp, x0, h, nn, linear, grid_acc, dt, vp)
+      call flip_velocity(xp, x0, h, nn, BASIS_LINEAR, grid_acc, dt, vp)
 
       write(error_unit, '(a)')        "       200 random particles, random grid accelerations, dt = 0.1"
       write(error_unit, '(a, f12.6)') "       change in particle momentum     ", sum(mp*(vp - vp_old))
@@ -170,11 +177,12 @@ contains
       real(wp) :: v_pic(1), v_flip(1), v_blend(1)
 
       v_pic = 5.0_wp
-      call pic_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, linear, vel_s51, v_pic)
+      call pic_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, BASIS_LINEAR, with_ghosts(vel_s51), v_pic)
       v_flip = 5.0_wp
-      call flip_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, linear, acc_s51, dt_s51, v_flip)
+      call flip_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, BASIS_LINEAR, with_ghosts(acc_s51), dt_s51, v_flip)
       v_blend = 5.0_wp
-      call update_particle_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, linear, vel_s51, acc_s51, dt_s51, 0.99_wp, v_blend)
+      call update_particle_velocity([0.25_wp], 0.0_wp, 1.0_wp, 2, BASIS_LINEAR, &
+                                       with_ghosts(vel_s51), with_ghosts(acc_s51), dt_s51, 0.99_wp, v_blend)
 
       write(error_unit, '(a)') "       particle at 0.25, old velocity 5; node velocities 1, 3; accelerations 0, 10; dt 0.1"
       write(error_unit, '(a, f8.4, a)') "       PIC          got", v_pic(1),   ", expected  1.5000 (forgets the 5)"
@@ -195,17 +203,19 @@ contains
    subroutine test_energy(error)
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: xp(2) = [0.25_wp, 0.75_wp], mp(2) = [1.0_wp, 1.0_wp], v_old(2) = [1.0_wp, -1.0_wp]
-      real(wp) :: grid_mass(2), grid_mom(2), grid_vel(2), grid_acc(2), v_pic(2), v_flip(2)
+      real(wp) :: grid_mass(1-N_GHOST:2+N_GHOST)
+      real(wp) :: grid_mom(1-N_GHOST:2+N_GHOST), grid_vel(1-N_GHOST:2+N_GHOST), grid_acc(1-N_GHOST:2+N_GHOST), v_pic(2), v_flip(2)
 
-      call particles_to_grid(xp, mp, v_old, 0.0_wp, 1.0_wp, 2, linear, grid_mass, grid_mom)
-      grid_vel = grid_mom/grid_mass
+      call particles_to_grid(xp, mp, v_old, 0.0_wp, 1.0_wp, 2, BASIS_LINEAR, grid_mass, grid_mom)
+      grid_vel = 0.0_wp
+      grid_vel(1:2) = grid_mom(1:2)/grid_mass(1:2)
       grid_acc = 0.0_wp
-      call pic_velocity(xp, 0.0_wp, 1.0_wp, 2, linear, grid_vel, v_pic)
+      call pic_velocity(xp, 0.0_wp, 1.0_wp, 2, BASIS_LINEAR, grid_vel, v_pic)
       v_flip = v_old
-      call flip_velocity(xp, 0.0_wp, 1.0_wp, 2, linear, grid_acc, 0.1_wp, v_flip)
+      call flip_velocity(xp, 0.0_wp, 1.0_wp, 2, BASIS_LINEAR, grid_acc, 0.1_wp, v_flip)
 
       write(error_unit, '(a)')          "       particles at 0.25 and 0.75, mass 1, velocities +1 and -1, no force"
-      write(error_unit, '(a, 2f9.4)')   "       node velocities         ", grid_vel
+      write(error_unit, '(a, 2f9.4)')   "       node velocities         ", grid_vel(1:2)
       write(error_unit, '(a, 2f9.4, a, f8.4)') "       PIC velocities          ", v_pic,  ",  energy", 0.5_wp*sum(mp*v_pic**2)
       write(error_unit, '(a, 2f9.4, a, f8.4)') "       FLIP velocities         ", v_flip, ",  energy", 0.5_wp*sum(mp*v_flip**2)
       write(error_unit, '(a)')          "       expected: PIC 0.25, -0.25, energy 0.0625; FLIP 1, -1, energy 1"
@@ -222,7 +232,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp) :: vp(1)
       vp = 99.0_wp
-      call pic_velocity([2.25_wp], 0.0_wp, 1.0_wp, 5, quadratic, [1.0_wp, 2.0_wp, 4.0_wp, 8.0_wp, 16.0_wp], vp)
+      call pic_velocity([2.25_wp], 0.0_wp, 1.0_wp, 5, BASIS_QUADRATIC, with_ghosts(NODAL), vp)
       write(error_unit, '(a, 2f10.4)') "       vp: got, expected", vp(1), 5.0625_wp
       call check(error, abs(vp(1) - 5.0625_wp) < tol, "wrong PIC velocity")
    end subroutine test_pic_quadratic
@@ -232,7 +242,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp) :: vp(1)
       vp = 1.0_wp
-      call flip_velocity([2.25_wp], 0.0_wp, 1.0_wp, 5, quadratic, [1.0_wp, 2.0_wp, 4.0_wp, 8.0_wp, 16.0_wp], &
+      call flip_velocity([2.25_wp], 0.0_wp, 1.0_wp, 5, BASIS_QUADRATIC, with_ghosts(NODAL), &
                          0.1_wp, vp)
       write(error_unit, '(a, 2f10.4)') "       vp: got, expected", vp(1), 1.50625_wp
       call check(error, abs(vp(1) - 1.50625_wp) < tol, "wrong FLIP velocity")

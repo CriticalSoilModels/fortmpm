@@ -1,19 +1,14 @@
 ! Shape functions on a uniform 1D grid.
 !
 ! Node j is at x_j = x0 + (j - 1)*h, for j = 1, ..., nn.
+! Outside the grid there are N_GHOST more nodes at each end, numbered 0 and nn + 1.
 ! Cell i runs from node i to node i + 1, so there are nn - 1 cells.
 module mod_mpm_shape
    use mod_mpm_kinds, only: wp
+   use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP
    implicit none
    private
    public :: linear_shape_functions, quadratic_shape_functions, shape_functions, is_inside
-   public :: linear, quadratic, max_shp
-
-   ! Values of basis: which shape functions to use
-   integer, parameter :: linear = 1     !! 2 nodes per point
-   integer, parameter :: quadratic = 2  !! 3 nodes per point
-
-   integer, parameter :: max_shp = 4    !! most nodes per point of any basis (cubic, later)
 
 contains
 
@@ -46,7 +41,7 @@ contains
 
    pure subroutine quadratic_shape_functions(xp, x0, h, nn, n_id, shp, dshp_by_dx)
       !! Quadratic B-spline shape functions and their gradients at one point.
-      !! Assumes the nearest node is neither the first nor the last, so all three nodes are on the grid.
+      !! Assumes the point is inside the grid. Within half a cell of a wall, one of the three nodes is a ghost.
       real(wp), intent(in)  :: xp             !! position of the point
       real(wp), intent(in)  :: x0             !! position of node 1
       real(wp), intent(in)  :: h              !! node spacing
@@ -81,21 +76,21 @@ contains
       real(wp), intent(in)  :: x0                   !! position of node 1
       real(wp), intent(in)  :: h                    !! node spacing
       integer,  intent(in)  :: nn                   !! number of nodes
-      integer,  intent(in)  :: basis                !! linear or quadratic
+      integer,  intent(in)  :: basis                !! BASIS_LINEAR or BASIS_QUADRATIC
       integer,  intent(out) :: n_shp                !! number of nodes the point feels
       integer,  intent(out) :: n_id                 !! first (left) of those nodes
-      real(wp), intent(out) :: shp(max_shp)         !! shape functions
-      real(wp), intent(out) :: dshp_by_dx(max_shp)  !! their gradients with respect to x
+      real(wp), intent(out) :: shp(MAX_SHP)         !! shape functions
+      real(wp), intent(out) :: dshp_by_dx(MAX_SHP)  !! their gradients with respect to x
 
       ! Zero the shape functions and their derivatives so they aren't full of garbage if all the values aren't used
       shp = 0.0_wp
       dshp_by_dx = 0.0_wp
 
       select case (basis)
-      case(linear)
+      case(BASIS_LINEAR)
          n_shp = 2
          call linear_shape_functions(xp, x0, h, nn, n_id, shp(1:2), dshp_by_dx(1:2))
-      case(quadratic)
+      case(BASIS_QUADRATIC)
          n_shp = 3
          call quadratic_shape_functions(xp, x0, h, nn, n_id, shp(1:3), dshp_by_dx(1:3))
 

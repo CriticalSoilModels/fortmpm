@@ -8,13 +8,13 @@ module mod_mpm_stress
 
 contains
 
-   pure subroutine update_stress_elastic(depsp, young, sigp)
+   pure subroutine update_stress_elastic(deps, young, sig)
       !! Linear elastic 1D stress update, sig = sig + young deps.
-      real(wp), intent(in)    :: depsp(:)  !! particle strain increments, tension positive
+      real(wp), intent(in)    :: deps(:)   !! particle strain increments, tension positive
       real(wp), intent(in)    :: young     !! Young's modulus
-      real(wp), intent(inout) :: sigp(:)   !! particle stresses, tension positive
+      real(wp), intent(inout) :: sig(:)    !! particle stresses, tension positive
 
-      sigp = sigp + young * depsp
+      sig = sig + young * deps
    end subroutine update_stress_elastic
 
 end module mod_mpm_stress

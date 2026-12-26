@@ -2,7 +2,7 @@
 module test_shape_quadratic
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, quadratic_shape_functions, linear_shape_functions, shape_functions, linear, quadratic, max_shp
+   use fortmpm, only: wp, quadratic_shape_functions, linear_shape_functions, shape_functions, BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP
    implicit none
    private
    public :: collect_shape_quadratic
@@ -120,7 +120,7 @@ contains
       real(wp) :: shp(2), dshp_by_dx(2)
       integer  :: i
       call linear_shape_functions(2.25_wp, 0.0_wp, 1.0_wp, 6, i, shp, dshp_by_dx)
-      call check_choice(error, linear, 2, i, shp, dshp_by_dx)
+      call check_choice(error, BASIS_LINEAR, 2, i, shp, dshp_by_dx)
    end subroutine test_choose_linear
 
    subroutine test_choose_quadratic(error)
@@ -128,7 +128,7 @@ contains
       real(wp) :: shp(3), dshp_by_dx(3)
       integer  :: i
       call quadratic_shape_functions(2.25_wp, 0.0_wp, 1.0_wp, 6, i, shp, dshp_by_dx)
-      call check_choice(error, quadratic, 3, i, shp, dshp_by_dx)
+      call check_choice(error, BASIS_QUADRATIC, 3, i, shp, dshp_by_dx)
    end subroutine test_choose_quadratic
 
    subroutine check_choice(error, basis, n_exact, i_exact, shp_exact, dshp_exact)
@@ -136,7 +136,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       integer,  intent(in) :: basis, n_exact, i_exact
       real(wp), intent(in) :: shp_exact(n_exact), dshp_exact(n_exact)
-      real(wp) :: shp(max_shp), dshp_by_dx(max_shp)
+      real(wp) :: shp(MAX_SHP), dshp_by_dx(MAX_SHP)
       integer  :: n_shp, i
 
       call shape_functions(2.25_wp, 0.0_wp, 1.0_wp, 6, basis, n_shp, i, shp, dshp_by_dx)

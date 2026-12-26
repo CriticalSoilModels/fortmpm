@@ -1,7 +1,8 @@
 ! Transfers between the particles and the grid.
 module mod_mpm_transfer
    use mod_mpm_kinds, only: wp
-   use mod_mpm_shape, only: shape_functions, max_shp
+   use mod_mpm_constants, only: MAX_SHP, N_GHOST
+   use mod_mpm_shape, only: shape_functions
    implicit none
    private
    public :: particles_to_grid
@@ -16,14 +17,14 @@ contains
       real(wp), intent(in)  :: vp(:)          !! particle velocities
       real(wp), intent(in)  :: x0             !! position of node 1
       real(wp), intent(in)  :: h              !! node spacing
-      integer,  intent(in)  :: nn             !! number of nodes
-      integer,  intent(in)  :: basis          !! shape functions: linear or quadratic
-      real(wp), intent(out) :: grid_mass(nn)  !! nodal mass
-      real(wp), intent(out) :: grid_mom(nn)   !! nodal momentum
+      integer,  intent(in)  :: nn             !! number of nodes, not counting ghosts
+      integer,  intent(in)  :: basis          !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      real(wp), intent(out) :: grid_mass(1-N_GHOST:nn+N_GHOST)  !! nodal mass
+      real(wp), intent(out) :: grid_mom(1-N_GHOST:nn+N_GHOST)   !! nodal momentum
 
       ! Local variables
       integer :: n_id, p_i, n_id_right, n_shp
-      real(wp), dimension(max_shp) :: shp, dshp_by_dx
+      real(wp), dimension(MAX_SHP) :: shp, dshp_by_dx
 
       ! Start from an empty grid every step
       grid_mass = 0.0_wp

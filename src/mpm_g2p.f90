@@ -5,7 +5,8 @@
 ! The blend mixes the two: flip_fraction = 0 is pure PIC, 1 is pure FLIP.
 module mod_mpm_g2p
    use mod_mpm_kinds, only: wp
-   use mod_mpm_shape, only: shape_functions, max_shp
+   use mod_mpm_constants, only: MAX_SHP, N_GHOST
+   use mod_mpm_shape, only: shape_functions
    implicit none
    private
    public :: pic_velocity, flip_velocity, update_particle_velocity
@@ -18,13 +19,13 @@ contains
       real(wp), intent(in)  :: xp(:)        !! particle positions
       real(wp), intent(in)  :: x0           !! position of node 1
       real(wp), intent(in)  :: h            !! node spacing
-      integer,  intent(in)  :: nn           !! number of nodes
-      integer,  intent(in)  :: basis        !! shape functions: linear or quadratic
-      real(wp), intent(in)  :: grid_vel(:)  !! nodal velocity at the end of the step
+      integer,  intent(in)  :: nn           !! number of nodes, not counting ghosts
+      integer,  intent(in)  :: basis        !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      real(wp), intent(in)  :: grid_vel(1-N_GHOST:nn+N_GHOST)  !! nodal velocity at the end of the step
       real(wp), intent(out) :: vp(:)        !! particle velocities
 
       ! Local variables
-      real(wp), dimension(max_shp) :: shp, dshp_by_dx
+      real(wp), dimension(MAX_SHP) :: shp, dshp_by_dx
       integer :: n_id, p_i, n_id_right, n_shp
       ! v_p = sum_i N_i v_i.
 
@@ -44,15 +45,15 @@ contains
       real(wp), intent(in)    :: xp(:)        !! particle positions
       real(wp), intent(in)    :: x0           !! position of node 1
       real(wp), intent(in)    :: h            !! node spacing
-      integer,  intent(in)    :: nn           !! number of nodes
-      integer,  intent(in)    :: basis        !! shape functions: linear or quadratic
-      real(wp), intent(in)    :: grid_acc(:)  !! nodal acceleration
+      integer,  intent(in)    :: nn           !! number of nodes, not counting ghosts
+      integer,  intent(in)    :: basis        !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      real(wp), intent(in)    :: grid_acc(1-N_GHOST:nn+N_GHOST)  !! nodal acceleration
       real(wp), intent(in)    :: dt           !! time step
       real(wp), intent(inout) :: vp(:)        !! particle velocities: old on entry, new on exit
 
       ! Local variables
       integer :: n_id, p_i, n_id_right, n_shp
-      real(wp), dimension(max_shp) :: shp, dshp_by_dx
+      real(wp), dimension(MAX_SHP) :: shp, dshp_by_dx
 
       do concurrent (p_i = 1:size(xp)) local(n_id, n_id_right, n_shp, shp, dshp_by_dx)
          call shape_functions(xp(p_i), x0, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
@@ -70,10 +71,10 @@ contains
       real(wp), intent(in)    :: xp(:)          !! particle positions
       real(wp), intent(in)    :: x0             !! position of node 1
       real(wp), intent(in)    :: h              !! node spacing
-      integer,  intent(in)    :: nn             !! number of nodes
-      integer,  intent(in)    :: basis          !! shape functions: linear or quadratic
-      real(wp), intent(in)    :: grid_vel(:)    !! nodal velocity at the end of the step
-      real(wp), intent(in)    :: grid_acc(:)    !! nodal acceleration
+      integer,  intent(in)    :: nn             !! number of nodes, not counting ghosts
+      integer,  intent(in)    :: basis          !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      real(wp), intent(in)    :: grid_vel(1-N_GHOST:nn+N_GHOST)    !! nodal velocity at the end of the step
+      real(wp), intent(in)    :: grid_acc(1-N_GHOST:nn+N_GHOST)    !! nodal acceleration
       real(wp), intent(in)    :: dt             !! time step
       real(wp), intent(in)    :: flip_fraction  !! 0 = pure PIC, 1 = pure FLIP; 0.99 is common
       real(wp), intent(inout) :: vp(:)          !! particle velocities: old on entry, new on exit
@@ -92,35 +93,35 @@ contains
 
    end subroutine update_particle_velocity
 
-   pure subroutine update_strain(xp, x0, h, nn, basis, grid_vel, dt, depsp, epsp, volp)
+   pure subroutine update_strain(xp, x0, h, nn, basis, grid_vel, dt, deps, eps, volp)
       !! Strain increment from the grid velocity, deps = dt sum_i dN_i/dx v_i.
       !! Also adds it to the total strain, and updates the volume, vol = vol (1 + deps).
       !! Call before move_particles: the gradients must be at the start-of-step positions.
       real(wp), intent(in)    :: xp(:)        !! particle positions at the start of the step
       real(wp), intent(in)    :: x0           !! position of node 1
       real(wp), intent(in)    :: h            !! node spacing
-      integer,  intent(in)    :: nn           !! number of nodes
-      integer,  intent(in)    :: basis        !! shape functions: linear or quadratic
-      real(wp), intent(in)    :: grid_vel(:)  !! nodal velocity
+      integer,  intent(in)    :: nn           !! number of nodes, not counting ghosts
+      integer,  intent(in)    :: basis        !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      real(wp), intent(in)    :: grid_vel(1-N_GHOST:nn+N_GHOST)  !! nodal velocity
       real(wp), intent(in)    :: dt           !! time step
-      real(wp), intent(out)   :: depsp(:)     !! particle strain increments, tension positive
-      real(wp), intent(inout) :: epsp(:)      !! particle total strains
+      real(wp), intent(out)   :: deps(:)     !! particle strain increments, tension positive
+      real(wp), intent(inout) :: eps(:)      !! particle total strains
       real(wp), intent(inout) :: volp(:)      !! particle volumes
 
       ! Local variables
       integer :: n_id, p_i, n_id_right, n_shp
-      real(wp), dimension(max_shp) :: shp, dshp_by_dx
+      real(wp), dimension(MAX_SHP) :: shp, dshp_by_dx
 
       do concurrent (p_i = 1:size(xp)) local(n_id, n_id_right, n_shp, shp, dshp_by_dx)
          call shape_functions(xp(p_i), x0, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
 
          n_id_right = n_id + n_shp - 1
 
-         depsp(p_i) = dt * sum( dshp_by_dx(1:n_shp) * grid_vel(n_id:n_id_right) )
+         deps(p_i) = dt * sum( dshp_by_dx(1:n_shp) * grid_vel(n_id:n_id_right) )
          
-         epsp(p_i) = epsp(p_i) + depsp(p_i)
+         eps(p_i) = eps(p_i) + deps(p_i)
 
-         volp(p_i) = volp(p_i) * ( 1.0_wp + depsp(p_i) )
+         volp(p_i) = volp(p_i) * ( 1.0_wp + deps(p_i) )
       end do
 
    end subroutine update_strain
@@ -129,15 +130,15 @@ contains
       !! Moves each particle with the grid velocity at its position, x = x + dt sum_i N_i v_i.
       real(wp), intent(in)    :: x0           !! position of node 1
       real(wp), intent(in)    :: h            !! node spacing
-      integer,  intent(in)    :: nn           !! number of nodes
-      integer,  intent(in)    :: basis        !! shape functions: linear or quadratic
-      real(wp), intent(in)    :: grid_vel(:)  !! nodal velocity at the end of the step
+      integer,  intent(in)    :: nn           !! number of nodes, not counting ghosts
+      integer,  intent(in)    :: basis        !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      real(wp), intent(in)    :: grid_vel(1-N_GHOST:nn+N_GHOST)  !! nodal velocity at the end of the step
       real(wp), intent(in)    :: dt           !! time step
       real(wp), intent(inout) :: xp(:)        !! particle positions
 
       ! Local variables
       integer :: n_id, p_i, n_id_right, n_shp
-      real(wp), dimension(max_shp) :: shp, dshp_by_dx
+      real(wp), dimension(MAX_SHP) :: shp, dshp_by_dx
 
       do concurrent (p_i = 1:size(xp)) local(n_id, n_id_right, n_shp, shp, dshp_by_dx)
          call shape_functions(xp(p_i), x0, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)

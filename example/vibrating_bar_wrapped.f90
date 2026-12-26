@@ -7,7 +7,7 @@
 !   u(x, t) = (v0 / omega) sin(pi x / (2 L)) sin(omega t)
 ! The total energy, kinetic plus strain, should stay at its starting value.
 program vibrating_bar_wrapped
-   use fortmpm, only: wp, linear, grid_1d, particles_1d, create_grid, create_particles, step_motion, update_stress_elastic
+   use fortmpm, only: wp, BASIS_LINEAR, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, update_stress_elastic
    use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure
    implicit none
 
@@ -26,8 +26,8 @@ program vibrating_bar_wrapped
    character(*), parameter :: scheme = "musl"        ! usl or musl
    real(wp), parameter :: flip_fraction = 1.0_wp     ! 0 = PIC, 1 = FLIP
 
-   type(grid_1d)      :: grid
-   type(particles_1d) :: bar
+   type(grid_1d_t)      :: grid
+   type(particles_1d_t) :: bar
 
    ! Results, one value per step
    real(wp), allocatable :: time(:), tip_disp(:), tip_exact(:), kinetic(:), strain_energy(:)
@@ -43,11 +43,11 @@ program vibrating_bar_wrapped
    n_steps = nint(n_periods*period/dt)
 
    ! One extra cell past the free end, so the bar can stretch without leaving the grid
-   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar + 1, basis=linear)
+   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar + 1, basis=BASIS_LINEAR)
    grid%is_fixed(1) = .true.                         ! node 1 is at x = 0, on the wall
 
    call create_particles(bar, x_left=0.0_wp, length=bar_length, np=n_cells_bar*ppc, rho=rho)
-   bar%v = v0*sin(pi*bar%x/(2*bar_length))           ! first mode
+   bar%vel = v0*sin(pi*bar%x/(2*bar_length))           ! first mode
 
    allocate(time(0:n_steps), tip_disp(0:n_steps), tip_exact(0:n_steps), &
             kinetic(0:n_steps), strain_energy(0:n_steps))
@@ -77,7 +77,7 @@ contains
       time(k)          = k*dt
       tip_disp(k)      = bar%x(bar%np) - bar%x_start(bar%np)
       tip_exact(k)     = v0/omega*sin(pi*bar%x_start(bar%np)/(2*bar_length))*sin(omega*time(k))
-      kinetic(k)       = 0.5_wp*sum(bar%m*bar%v**2)
+      kinetic(k)       = 0.5_wp*sum(bar%m*bar%vel**2)
       strain_energy(k) = 0.5_wp*sum(bar%vol*bar%sig*bar%eps)
    end subroutine record
 
