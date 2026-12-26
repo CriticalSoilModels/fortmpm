@@ -292,6 +292,16 @@ recommendation and becomes decided once it is agreed or implemented.
 - #decided (2026-12-26, user) *The loop over the particles runs in parallel*, with OpenMP and `schedule(dynamic, 64)`. 200 000 Mohr-Coulomb particles, half of them yielding, 10 updates, 14 threads: gfortran 2.84 s to 0.44 s, LFortran 1.55 s to 0.30 s, same results. With equal blocks (`static`), gfortran only reached 1.1 s, because particles that yield take longer.
   - LFortran needed the `declare target` lines removed from our `fortnum` fork (commit `635a012`).
 - #question (user, 2026-12-26) *Why not `do concurrent`, for portability?* It is the better goal for GPUs, but gfortran 15.2 runs it in one thread (tested), and everything called inside must be `pure`, which `integrate_stress` is not.
+  - *Measured again (2026-12-26)*, now that `euler_substep` is pure: 200 000 Mohr-Coulomb particles, half yielding, 10 updates, up to 14 threads, best of 3. All the stresses are identical.
+    #table(
+      columns: 4,
+      table.header([*Compiler*], [*Serial*], [*OpenMP, `dynamic, 64`*], [*`do concurrent`*]),
+      [gfortran 15.2], [0.93 s], [0.18 s], [0.97 s],
+      [LFortran], [0.50 s], [0.09 s], [0.14 s],
+    )
+  - gfortran still runs `do concurrent` in one thread, also with `-ftree-parallelize-loops=14`. LFortran runs it in parallel with `--openmp`.
+  - `do concurrent` must call `euler_substep` or `cutting_plane` directly: `integrate_stress` is not pure, and the implicit method cannot be used.
+  - #proposed Keep OpenMP for this loop until gfortran can run `do concurrent` in parallel, or until we try a GPU.
 - #decided (2026-12-26, user) *Pixi instead of conda*, here and in other projects from now on. `pixi.toml` lists the tools, flags and tasks; `scripts/activate.sh` finds the LFortran development build.
 - #decided (2026-12-26, user) *Status codes for the stress update.* The integrators in critical-soil-models return an integer per increment, 0 = `CSM_OK`; `status_message` gives the text.
   - `update_stress(materials, deps, method, sig, iparams, status, codes)`: a failed particle keeps its old stress and state, and the others are updated. `codes(np)`, optional, has the code of every particle; `status` is described below.
