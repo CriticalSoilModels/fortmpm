@@ -8,7 +8,7 @@
 program soil_column
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, create_grid, create_particles, &
                       step_motion, material_t, create_material, assign_particles, update_stress
-   use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
+   use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER, status_message, CSM_OK
    use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure, clf, xlim, ylim, &
                        add_frame, save_animation
    implicit none
@@ -47,6 +47,9 @@ program soil_column
    real(wp), allocatable :: time(:), sig_base(:), top_disp(:), v_max(:)
    real(wp), allocatable :: sig_history(:,:)          ! stress of every particle at every step
 
+   integer, allocatable :: status(:)                  ! stress update of each particle: CSM_OK, or why it failed
+   integer  :: n_failed = 0                           ! failed updates in the whole run
+
    real(wp) :: c, period, dt
    integer  :: n_steps, step
 
@@ -64,7 +67,7 @@ program soil_column
    call create_material(materials(1), linear_elastic_model(G=shear_modulus, nu=poisson))
    call assign_particles(materials, soil%mat)
 
-   allocate(depth(soil%np), sig_static(soil%np))
+   allocate(depth(soil%np), sig_static(soil%np), status(soil%np))
    call set_gravity()
    call set_static_stress()
    select case (start)
@@ -85,7 +88,8 @@ program soil_column
    ! ---- Time loop ----------------------------------------------------------------------------
    do step = 1, n_steps
       call step_motion(grid, soil, dt, scheme, flip_fraction)
-      call update_stress(materials, soil%deps, integration, soil%sig)
+      call update_stress(materials, soil%deps, integration, soil%sig, status=status)
+      call note_failures(step)
       call record(step)
    end do
 
@@ -95,6 +99,7 @@ program soil_column
    print '(a, f10.3, a)',  "largest compression there:            ", minval(sig_base), " kPa"
    print '(a, f10.3, a)',  "largest settlement of the top:        ", -1000*minval(top_disp), " mm"
    print '(a, es10.3, a)', "largest particle speed:               ", maxval(v_max), " m/s"
+   print '(a, i0)',        "failed stress updates:                ", n_failed
    call make_plots()
    call make_animation()
 
@@ -110,6 +115,20 @@ contains
       depth      = height - soil%x_start
       sig_static = - soil%m / soil%vol * gravity * depth
    end subroutine set_static_stress
+
+   subroutine note_failures(k)
+      !! Counts the particles whose stress update failed in step k, and prints the first one of the run.
+      !! They kept their old stress, so results after a failure need a second look.
+      integer, intent(in) :: k
+      integer :: p_i
+
+      if (all(status == CSM_OK)) return
+      if (n_failed == 0) then
+         p_i = findloc(status /= CSM_OK, .true., dim=1)
+         print '(a, i0, a, i0, a, a)', "Stress update failed: step ", k, ", particle ", p_i, ": ", status_message(status(p_i))
+      end if
+      n_failed = n_failed + count(status /= CSM_OK)
+   end subroutine note_failures
 
    subroutine record(k)
       !! Stores the results of step k.

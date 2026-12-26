@@ -2,7 +2,7 @@
 module test_material
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use critical_soil_models, only: linear_elastic_model, mcss_model, integrator_params_t, &
-                                   INTEGRATION_EULER, INTEGRATION_CUTTING_PLANE
+                                   INTEGRATION_EULER, INTEGRATION_CUTTING_PLANE, CSM_OK, CSM_MAX_SUBSTEPS
    use fortmpm, only: wp, material_t, create_material, assign_particles, update_stress
    implicit none
    private
@@ -13,7 +13,7 @@ contains
    subroutine collect_material(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(7))
+      allocate(testsuite(8))
       testsuite = [ &
          new_unittest("number of state variables", test_n_state), &
          new_unittest("particles go to their material", test_lists), &
@@ -21,7 +21,8 @@ contains
          new_unittest("random materials, every particle once", test_every_particle), &
          new_unittest("stress update: elastic, no sideways strain", test_stress_elastic), &
          new_unittest("stress update: each particle its own soil", test_stress_own_soil), &
-         new_unittest("stress update: state of the right particle", test_stress_own_state)]
+         new_unittest("stress update: state of the right particle", test_stress_own_state), &
+         new_unittest("stress update: a failed particle is reported and kept", test_stress_failed)]
    end subroutine collect_material
 
    subroutine two_materials(materials)
@@ -179,5 +180,33 @@ contains
       if (allocated(error)) return
       call check(error, all(sig(1:3, 1:4) == -100.0_wp), "particles without strain must keep their stress")
    end subroutine test_stress_own_state
+
+   subroutine test_stress_failed(error)
+      !! Particles 2, 4 and 5 are Mohr-Coulomb. Only particle 4 yields, and one substep is not enough for it.
+      type(error_type), allocatable, intent(out) :: error
+      type(material_t) :: materials(2)
+      real(wp) :: deps(6, 5), sig(6, 5)
+      real(wp), allocatable :: state_start(:,:)
+      integer :: status(5)
+
+      call two_materials(materials)
+      call assign_particles(materials, mat=[1, 2, 1, 2, 2])
+      state_start = materials(2)%state
+      sig = 0.0_wp
+      sig(1:3, :) = -100.0_wp
+      deps = 0.0_wp
+      deps(4, :) = 1.0e-3_wp
+      deps(4, 4) = 0.2_wp
+      call update_stress(materials, deps, INTEGRATION_EULER, sig, integrator_params_t(max_substeps=1), status)
+
+      call check(error, all(status == [CSM_OK, CSM_OK, CSM_OK, CSM_MAX_SUBSTEPS, CSM_OK]), "only particle 4 must fail")
+      if (allocated(error)) return
+      call check(error, all(sig(:, 4) == [-100.0_wp, -100.0_wp, -100.0_wp, 0.0_wp, 0.0_wp, 0.0_wp]), &
+                 "particle 4 must keep its stress")
+      if (allocated(error)) return
+      call check(error, all(materials(2)%state(:, 2) == state_start(:, 2)), "particle 4 must keep its state")
+      if (allocated(error)) return
+      call check(error, all(abs(sig(4, [1, 2, 3, 5]) - 1.0_wp) < 1.0e-10_wp), "the other particles must be updated")
+   end subroutine test_stress_failed
 
 end module test_material

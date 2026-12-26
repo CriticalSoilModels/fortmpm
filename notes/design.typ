@@ -215,7 +215,7 @@ recommendation and becomes decided once it is agreed or implemented.
 - It must be able to act between the parts of a step, for example to add a contact or fluid force to the grid before `update_grid`. Today `step_motion` does the whole step in one call.
 - It needs the largest stable step from each model, to choose a common one.
 - No global state, so that two MPM models can exist at once. True today.
-- Library routines should report a failure to the caller. Today `step_motion` uses `error stop`, which would end the whole coupled run.
+- Library routines should report a failure to the caller. `update_stress` does since 2026-12-26 (status codes). `step_motion` still uses `error stop`, which would end the whole coupled run.
 - Since the caller is Fortran, our types can be passed directly.
 
 *critical-soil-models today* (read 2026-12-25):
@@ -293,6 +293,10 @@ recommendation and becomes decided once it is agreed or implemented.
   - LFortran needed the `declare target` lines removed from our `fortnum` fork (commit `635a012`).
 - #question (user, 2026-12-26) *Why not `do concurrent`, for portability?* It is the better goal for GPUs, but gfortran 15.2 runs it in one thread (tested), and everything called inside must be `pure`, which `integrate_stress` is not.
 - #decided (2026-12-26, user) *Pixi instead of conda*, here and in other projects from now on. `pixi.toml` lists the tools, flags and tasks; `scripts/activate.sh` finds the LFortran development build.
+- #decided (2026-12-26, user) *Status codes for the stress update.* The integrators in critical-soil-models return an integer per increment, 0 = `CSM_OK`; `status_message` gives the text.
+  - `update_stress(materials, deps, method, sig, iparams, status)`: `status(np)` is optional. A failed particle keeps its old stress and state, and the others are updated. Without `status` the program stops after the loop and names the first failed particle.
+  - `soil_column` counts the failures and prints the first one. #proposed Results after a failure need a second look: the particle has deformed without its stress changing.
+  - #question (user) *Which format, LAPACK's or fortnum's?* LAPACK's: a plain integer, with named constants. fortnum returns a derived type with the message in it, which is more detail but too much to keep for every particle.
 - #decided (2026-12-26, user) *Units: kPa, kN, m, s and tonnes.* Consistent, because 1 t #sym.times 1 m/s#super[2] = 1 kN; density becomes 1.8 t/m#super[3]. Some constants in critical-soil-models assume kPa. The soil column and free fall examples use them; the bar examples have no units.
 - *Dependent codes, before and after the state change (2026-12-26, gfortran).* The same output: element-driver's 35 tests and its Mohr-Coulomb triaxial example, and all four csm-testing studies. The softening triaxial example, in element-driver and in csm-analysis, stops with the same error in both versions, so not because of this change.
 - #decided (2026-12-26, user) *Our own fork of fortnum:* https://github.com/CriticalSoilModels/fortnum. Its `main` is upstream's newest (`e278cf1`) without the line `openmp = "*"`, and critical-soil-models pins it. To update: in `../fortnum`, merge `upstream/main` into `main`, push, then change `rev` in critical-soil-models' `fpm.toml`. If upstream changed the neighbouring line, `fpm.toml` conflicts: keep theirs, without `openmp`. critical-soil-models' tests pass with both compilers on the newest version.
