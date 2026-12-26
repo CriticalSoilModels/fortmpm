@@ -32,8 +32,7 @@ source-form = "free"
 # Pinned to a commit: it is version 0.1.0 and its API may change.
 fplotlib = { git = "https://github.com/fortran-lang/fplotlib", rev = "a4a6d6bc1415fd110215155b85c75bf54b32873d" }
 
-# Soil models, from the folder next to this one. It needs ../csm-tensors there too.
-# Use its branch architecture-prototype: main still has the older interface.
+# Soil models, from the folder next to this one (branch main).
 critical-soil-models = { path = "../critical-soil-models" }
 
 [dev-dependencies]
