@@ -9,7 +9,7 @@ module mod_mpm_shape
    use mod_mpm_status, only: stop_program
    implicit none
    private
-   public :: linear_shape_functions, quadratic_shape_functions, shape_functions, is_inside
+   public :: linear_shape_functions, quadratic_shape_functions, shape_functions, combine_shape_functions, is_inside
 
 contains
 
@@ -101,6 +101,35 @@ contains
       end select
 
    end subroutine shape_functions
+
+   pure subroutine combine_shape_functions(n, shp_x, dshp_x, shp_y, dshp_y, shp, dshp)
+      !! 2D shape functions and gradients at one point, from the 1D ones in x and in y.
+      !! Entry a runs over the nodes the point feels: left to right, then row by row from the bottom.
+      !! Only entries 1:n**2 are used.
+      integer,  intent(in)  :: n                    !! nodes the point feels in each direction (n_shp in 1D)
+      real(wp), intent(in)  :: shp_x(MAX_SHP)       !! 1D shape functions in x
+      real(wp), intent(in)  :: dshp_x(MAX_SHP)      !! their gradients with respect to x
+      real(wp), intent(in)  :: shp_y(MAX_SHP)       !! 1D shape functions in y
+      real(wp), intent(in)  :: dshp_y(MAX_SHP)      !! their gradients with respect to y
+      real(wp), intent(out) :: shp(MAX_SHP**2)      !! 2D shape functions
+      real(wp), intent(out) :: dshp(2, MAX_SHP**2)  !! their gradients: row 1 with respect to x, row 2 to y
+
+      integer :: i, j   ! column and row of the node
+      integer :: a      ! number of the node among those the point feels
+
+      shp  = 0.0_wp
+      dshp = 0.0_wp
+
+      a = 0
+      do j = 1, n
+         do i = 1, n
+            a = a + 1
+            shp(a)     = shp_x(i)  * shp_y(j)
+            dshp(1, a) = dshp_x(i) * shp_y(j)
+            dshp(2, a) = dshp_y(j) * shp_x(i)
+         end do
+      end do
+   end subroutine combine_shape_functions
 
    pure logical function is_inside(xp, x0, h, nn)
       !! True if the point is on the grid, including exactly on the first or last node. False for NaN.

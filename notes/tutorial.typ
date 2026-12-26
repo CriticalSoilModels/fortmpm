@@ -1165,4 +1165,13 @@ combine, and what do the weights add up to?
 - A plane has the same slope everywhere. Here the slope in $x$ changes with $y$, so the surface is twisted: $N_1 = (1 - x)(1 - y) = 1 - x - y + x y$, and the $x y$ term is the twist.
   Along any line parallel to an axis it is straight.
 
-*S10.3* (open). The loop that fills the 2D shape functions and gradients from two sets of 1D ones.
+=== S10.3 The 2D shape functions in code
+
+*Task.* Fill in the three lines of `combine_shape_functions` in `mpm_shape.f90`.
+
+*Answer given, correct the first time* (user): `shp(a) = shp_x(i) * shp_y(j)`, `dshp(1, a) = dshp_x(i) * shp_y(j)`, `dshp(2, a) = dshp_y(j) * shp_x(i)`.
+
+*Review.* Nothing to change. The tests compare with the table of S10.2, check the sums (1 and 0) and compare the gradients with finite differences, for linear and quadratic. All 84 tests pass with both compilers.
+
+*S10.4* (open). Node numbers on a 2D grid. $5 times 4$ nodes ($x$, $y$), $h = 1$ m, first node at (0, 0), numbered from 1, left to right and row by row from the bottom.
+A particle at (2.25, 1.5), linear shape functions. (1) Column and row of its bottom left node? (2) Formula for the node number from column $i$ and row $j$? (3) The numbers of its four nodes?
