@@ -41,7 +41,7 @@ end if
 ## Build and test
 
 [pixi](https://pixi.sh) installs the tools, for Linux. [critical-soil-models](https://github.com/CriticalSoilModels/critical-soil-models)
-must be in the folder next to this one.
+and [csm-tensors](https://github.com/CriticalSoilModels/csm-tensors) must be in folders next to this one.
 
 ```sh
 pixi run test                      # LFortran, the compiler we use

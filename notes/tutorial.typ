@@ -1303,7 +1303,7 @@ Set up (2026-12-26, by Claude): `grid_2d_t` and its `create_grid` in `mpm_model_
 - Why it is the conjugate: the work is $sigma_(i j) Delta epsilon_(i j)$ over all nine components, and the shear appears twice, as 12 and 21. With six stored components the 2 goes into the strain.
 - #insight A test of exactly this: for any node velocities, $Delta t sum_i bold(f)_i dot bold(v)_i = -sum_p V_p sigma_p dot Delta epsilon_p$. It holds to rounding, and fails with half the shear. It ties the internal force and the strain together, whatever the velocities.
 - In the code (typed by Claude): 2D versions of all five routines in `mpm_g2p.f90`, under the same names. 109 tests pass with both compilers.
-- #todo *Large rotation.* A small rotation gives no strain, but the stress must turn with the soil, and nothing does that yet. It needs an objective stress rate, such as Jaumann's, before any problem in which the soil rotates much.
+- #superseded (done 2026-12-27, see S10.13) *Large rotation.* A small rotation gives no strain, but the stress must turn with the soil, and nothing does that yet. It needs an objective stress rate, such as Jaumann's, before any problem in which the soil rotates much.
 
 === S10.10 The 2D time step, and two checks (2026-12-27, typed by Claude)
 
@@ -1377,3 +1377,10 @@ The four 2D examples now write a GIF as well. In `soil_strip` the movement is dr
 - Effect: the front of the soil collapse ends at 4.52 m instead of 4.41 m. The cantilever turns little and hardly changes. The strip and the thrown block do not turn and stay the same.
 - #todo In the collapse, stress updates that fail at more than 0.5 kPa went from 0.22 % to 0.42 % of all. Not looked into.
 - Not turned: the total strain `eps`, and any direction-dependent state inside a soil model. Mohr--Coulomb here has none.
+
+*Moved to csm-tensors* (user, 2026-12-27). `rotate_stress` has to work in 3D too, follow the csm conventions, and the formulas for tensors in the plane belong in csm-tensors.
+- csm-tensors has two new modules. `mod_stress_plane`: `calc_mean_stress_2d`, `calc_half_diff_stress_2d`, `calc_max_shear_2d`. `mod_tensor_rotation`: `calc_rotation_matrix`, `calc_rotated_stress` (3D), `calc_rotated_stress_2d`.
+- The mean in the plane, $(sigma_11 + sigma_22)\/2$, is not $p$: it leaves out $sigma_33$. In plane strain, use `calc_p_inv` for $p$.
+- In fortMPM `rotate_stress` is only the loop over the particles. One angle per particle picks 2D, three angles (about x, y and z) pick 3D.
+- Checked: 2D and 3D agree for random stresses and angles, $p$ and $q$ do not change, and 120° about the diagonal takes x to y, y to z and z to x. The examples give the same numbers as before the move.
+- fortMPM uses the folder `../csm-tensors`, instead of the older commit that critical-soil-models asks for.

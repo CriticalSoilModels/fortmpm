@@ -30,5 +30,8 @@ fplotlib = { git = "https://github.com/fortran-lang/fplotlib", rev = "a4a6d6bc14
 # Material models, from the folder next to this one (branch main).
 critical-soil-models = { path = "../critical-soil-models" }
 
+# Tensor formulas, such as turning a stress. critical-soil-models uses it too, at a pinned commit: the folder here wins.
+csm-tensors = { path = "../csm-tensors" }
+
 [dev-dependencies]
 test-drive = { git = "https://github.com/fortran-lang/test-drive", tag = "v0.6.1" }

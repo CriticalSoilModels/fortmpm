@@ -25,13 +25,14 @@ contains
    subroutine collect_g2p_2d(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(7))
+      allocate(testsuite(8))
       testsuite = [ &
          new_unittest("G2P 2D, velocities and positions", test_velocity), &
          new_unittest("G2P 2D, strain and volume", test_strain), &
          new_unittest("G2P 2D, small rotation gives no strain", test_rotation), &
          new_unittest("G2P 2D, the stress turns with a spinning block", test_spin), &
          new_unittest("step 2D turns the stress", test_step_turns), &
+         new_unittest("rotate_stress, 2D and 3D", test_rotate_3d), &
          new_unittest("G2P 2D, work of the forces is stress times strain", test_work), &
          new_unittest("G2P 2D, a uniform strip strains as in 1D", test_against_1d)]
    end subroutine collect_g2p_2d
@@ -207,6 +208,32 @@ contains
          end do
       end do
    end subroutine test_step_turns
+
+   subroutine test_rotate_3d(error)
+      !! Every particle gets its own angle. In 3D, about z it must match 2D, and 90 degrees about x takes y to z.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp) :: sig(6, np), sig_2d(6, np), sig_3d(6, np), domega(np), domega_3d(3, np)
+
+      call random_number(sig)
+      call random_number(domega)
+      domega_3d       = 0.0_wp
+      domega_3d(3, :) = domega
+      sig_2d = sig
+      sig_3d = sig
+      call rotate_stress(domega, sig_2d)
+      call rotate_stress(domega_3d, sig_3d)
+      write(error_unit, '(a, 2es9.2)') "       largest change, and difference between 2D and 3D: ", maxval(abs(sig_2d - sig)), &
+         maxval(abs(sig_2d - sig_3d))
+      call check(error, maxval(abs(sig_2d - sig)) > 0.1_wp .and. all(abs(sig_2d - sig_3d) < tol), "2D and 3D differ")
+      if (allocated(error)) return
+
+      domega_3d       = 0.0_wp
+      domega_3d(1, :) = 0.5_wp*acos(-1.0_wp)
+      sig_3d = spread([-10.0_wp, -20.0_wp, -5.0_wp, 0.0_wp, 0.0_wp, 0.0_wp], 2, np)
+      call rotate_stress(domega_3d, sig_3d)
+      call check(error, all(abs(sig_3d - spread([-10.0_wp, -5.0_wp, -20.0_wp, 0.0_wp, 0.0_wp, 0.0_wp], 2, np)) < 1.0e-10_wp), &
+                 "90 degrees about x must swap 22 and 33")
+   end subroutine test_rotate_3d
 
    subroutine test_work(error)
       !! With any velocities and stresses, the internal forces do minus the work that goes into the particles:
