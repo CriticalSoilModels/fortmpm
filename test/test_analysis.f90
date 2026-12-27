@@ -83,6 +83,20 @@ contains
                  "the page is not complete, or needs the network")
       if (allocated(error)) return
       call check(error, index(text, "const positions") > 0 .and. index(text, "NaN") == 0, "no positions in the page")
+      if (allocated(error)) return
+
+      ! 401 pictures in one second: at most 60 may be in the file. A picture ends with a quote and a comma
+      call run(frames, n_steps=400, n_frames=400)
+      call film_particles(filename, frames, [0.0_wp, 0.0_wp], [400.0_wp, 400.0_wp], "Test", particle_size=1.0_wp, seconds=1.0_wp)
+      open(newunit=io, file=filename, access="stream", form="unformatted", status="old", action="read")
+      inquire(unit=io, size=n)
+      deallocate(text)
+      allocate(character(n) :: text)
+      read(io) text
+      close(io)
+      text = text(index(text, "const positions"):index(text, "const colours"))
+      n = count([(text(io:io+1) == '",', io = 1, len(text) - 1)])
+      call check(error, n > 40 .and. n <= 60, "the film must have at most 60 pictures per second")
    end subroutine test_film
 
    subroutine test_short_run(error)

@@ -18,6 +18,8 @@ module mod_mpm_analysis
       module procedure centre_of_mass_1d, centre_of_mass_2d
    end interface centre_of_mass
 
+   integer, parameter, public :: MAX_FPS = 60   !! no film shows more pictures per second
+
    type :: frames_2d_t
       !! States of the particles at evenly spaced steps, for an animation. Picture 0 is the start of the run.
       integer :: n_steps                        !! steps in the run

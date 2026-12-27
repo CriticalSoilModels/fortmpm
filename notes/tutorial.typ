@@ -1506,3 +1506,31 @@ Best time of a whole step, ifx, elastic, MUSL, in ms:
 - 8 threads are faster than 14 on this laptop.
 - Small models got slower, because starting the threads costs more than the work: the cantilever (512 particles) 2.4 to 2.8 s, the vibrating bar 0.3 to 0.4 s. The soil collapse gained 4 %.
 - #insight ifx puts each thread's grid on the stack. With the usual limit of 8 MB a program crashes between 130 000 and 260 000 nodes. The pixi tasks now lift the limit (`scripts/fpm.sh`). ifx's `-heap-arrays` did not help and made steps about a third slower.
+
+=== S10.20 Profiles, a task per example, and pictures per second (2026-12-27)
+
+*Can each example have its own compiler flags in fpm (user)?* No. fpm 0.14.0, the latest, refuses `flags` in `[[example]]` (tried). Flags apply to the whole build, the library included, where the time is spent. It does have features (named groups of flags) and profiles (groups of features).
+
+- #decided Profiles in `fpm.toml` set the flags, so that all users compile the same way (user): `debug`, `release`, `native` and `quick`. pixi chooses the compiler, the profile and the threads. A profile of our own does not include fpm's flags, so all are listed.
+- ifx's `release` now has `-O3`. Step times were 0 to 10 % shorter. `native` adds `-xHost`: another 5 to 20 % on most sizes, but the program may not run on other processors.
+- #decided A pixi task per example (user), with the fastest of 1, 4 and 8 threads.
+
+#table(columns: 4,
+  [*Example, ms*], [*1 thread*], [*4 threads*], [*8 threads*],
+  [`cantilever`], [1851], [2301], [2616],
+  [`soil_column_mc`], [194], [599], [922],
+  [`soil_strip`], [1555], [1721], [1722],
+  [`vibrating_bar`], [114], [297], [368],
+  [`soil_collapse`], [22009], [12320], [9782],
+  [`two_disks`], [15509], [11110], [9736],
+)
+
+One run each, plots included. The other small ones also were fastest on one thread. `bouncy_castle` took 50 s on 8 threads and was stopped after 40 s on one, so its comparison is missing.
+
+- #decided Films show at most 60 pictures per second (user). They never held every time step: a GIF has 60 pictures in all, the bouncy castle 25 per second. Now `film_particles` leaves out pictures above the limit, and a GIF cannot play faster than it.
+
+=== S10.21 Hash maps, Taichi, and speed next to CB-Geo (2026-12-27, questions of the user)
+
+- *Why a hash map in CB-Geo?* Its particles, nodes and cells are separate objects behind pointers, with a number as their name. The map finds an object by number, also when numbers are missing: particles move between MPI ranks, and meshes may be unstructured (read in its source: `map.h`, `mesh.h`; the reasons are our reading). Loops go over a list of pointers, not the map. The values of soil models are in a map too, by name. fortMPM's node numbers follow from the position, so it needs no map.
+- *Taichi style types?* #proposed Not now. Taichi separates the formulas from the layout in memory. fortMPM already has an array per quantity, which suits CPUs and GPUs. Sorting particles by cell comes first; blocks of grid only if a large, mostly empty domain needs them.
+- *Speed, order of magnitude only.* CB-Geo: 900 000 particles, 3D, Mohr-Coulomb, 128 threads, a bit over 63 s for 1000 steps (from "more than 7 times" 9 s in the JAX-MPM paper, arXiv 2507.04192), so about 14 million particle steps per second, 0.1 million per thread. fortMPM: 490 000 particles, 2D, elastic, 8 threads: 7.4 million, 0.9 million per thread. 3D and Mohr-Coulomb cost several times more, so per thread the two are probably within a few times of each other. Not run by us.

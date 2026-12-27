@@ -12,6 +12,15 @@ implicit-typing = false
 implicit-external = false
 source-form = "free"
 
+# Windows are compiled with LFortran in its fastest mode. The flags are those of fortMPM's release profile: see ../fpm.toml.
+# A build takes its flags from the project that starts it, so they are repeated here
+[features]
+base.lfortran.flags = "--openmp --realloc-lhs-arrays --legacy-array-sections"
+fast.lfortran.flags = "--fast --fast-math"
+
+[profiles]
+release = ["base", "fast"]
+
 [dependencies]
 fortmpm = { path = ".." }
 

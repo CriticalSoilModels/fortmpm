@@ -20,7 +20,39 @@ implicit-typing = false
 implicit-external = false
 source-form = "free"
 
-# Compilers, flags and commands: pixi.toml. In short: pixi run test, pixi run test-gfortran, pixi run example NAME
+# Compilers and commands: pixi.toml. In short: pixi run test, pixi run example NAME
+
+# ---- Compiler flags -----------------------------------------------------------------------------------------------------------
+# The same for everybody: choose a profile, not flags. fpm run --profile release --example NAME
+#   debug     checks array bounds and more; slow. What fpm uses without --profile
+#   release   for running models
+#   native    release for this processor only: a little faster, but the program may not run on another computer
+#   quick     release that LFortran builds faster and that runs slower. The same as release for the others
+# The profile is for every program and library in the build: fpm has no flags for a single example. The compiler is not part of
+# it: FPM_FC, or the tasks in pixi.toml. Flags in FPM_FFLAGS or --flag are added to these.
+[features]
+base.ifx.flags       = "-qopenmp -reentrancy threaded -assume byterecl"
+base.gfortran.flags  = "-fopenmp -fmax-errors=1"
+base.lfortran.flags  = "--openmp --realloc-lhs-arrays --legacy-array-sections"
+
+checks.ifx.flags      = "-O0 -g -traceback -warn all -check all"
+checks.gfortran.flags = "-Og -g -fbacktrace -Wall -Wextra -Wno-external-argument-mismatch -fcheck=bounds -fcheck=array-temps"
+checks.lfortran.flags = "--strict-array-bounds-checking"
+
+fast.ifx.flags      = "-O3 -fp-model=precise -align all"
+fast.gfortran.flags = "-O3 -funroll-loops"
+fast.lfortran.flags = "--fast --fast-math"
+
+this-cpu.ifx.flags      = "-xHost"
+this-cpu.gfortran.flags = "-march=native"
+
+short-build.lfortran.flags = "--separate-compilation"
+
+[profiles]
+debug   = ["base", "checks"]
+release = ["base", "fast"]
+native  = ["base", "fast", "this-cpu"]
+quick   = ["base", "fast", "short-build"]
 
 [dependencies]
 # Plotting. A normal dependency, so that model scripts get it along with fortMPM.

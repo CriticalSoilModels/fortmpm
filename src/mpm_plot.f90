@@ -7,7 +7,7 @@
 !   animate_particles  a GIF of a frames_2d_t, see mpm_analysis.f90
 module mod_mpm_plot
    use mod_mpm_kinds, only: wp
-   use mod_mpm_analysis, only: frames_2d_t, make_folder
+   use mod_mpm_analysis, only: frames_2d_t, make_folder, MAX_FPS
    use fplotlib, only: figure, clf, plot, scatter, colorbar, xlabel, ylabel, xlim, ylim, legend, savefig, set_aspect, &
                        subplots_adjust, &
                        add_frame, save_animation, draw_title => title, draw_grid => grid
@@ -122,7 +122,7 @@ contains
       real(wp),          intent(in), optional :: marker_size
       real(wp),          intent(in), optional :: line(:,:)   !! a line in every picture (2, n), e.g. the shape at the start
       character(*),      intent(in), optional :: line_label
-      real(wp),          intent(in), optional :: fps         !! pictures per second; left out: 20
+      real(wp),          intent(in), optional :: fps         !! pictures per second, at most 60; left out: 20
 
       real(wp) :: figsize(2)
       character(20) :: time_text
@@ -133,7 +133,7 @@ contains
       has_colours = .true.
       if (present(with_values)) has_colours = with_values
       rate = 20.0_wp
-      if (present(fps)) rate = fps
+      if (present(fps)) rate = min(fps, real(MAX_FPS, wp))
       low  = minval(frames%values)
       high = maxval(frames%values)
       if (present(vmin)) low  = vmin

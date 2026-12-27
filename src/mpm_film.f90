@@ -9,7 +9,7 @@
 ! those, and they do not run scripts.
 module mod_mpm_film
    use mod_mpm_kinds, only: wp
-   use mod_mpm_analysis, only: frames_2d_t, make_folder
+   use mod_mpm_analysis, only: frames_2d_t, make_folder, MAX_FPS
    implicit none
    private
    public :: film_particles
@@ -35,7 +35,7 @@ contains
       character(*),      intent(in), optional :: history_label    !! name and unit of its y axis
 
       real(wp) :: scale, low, high, duration
-      integer  :: io, f, k, n, np, step
+      integer  :: io, f, k, n, np, step, every
       logical  :: has_bodies
       integer,      allocatable :: xy(:,:), colour(:)
       character(:), allocatable :: letters
@@ -51,6 +51,8 @@ contains
       np       = size(frames%x, 2)
       duration = max(frames%time(n), tiny(1.0_wp))
       if (present(seconds)) duration = seconds
+      every = max(1, ceiling(n/(duration*MAX_FPS)))       ! more pictures than a screen shows: leave some out
+      n     = n - modulo(n, every)
       low  = minval(frames%values(:, 0:n))
       high = maxval(frames%values(:, 0:n))
       if (.not. high > low) high = low + 1.0_wp
@@ -61,7 +63,7 @@ contains
 
       ! ---- The run --------------------------------------------------------------------------
       call write_text(io, "title", title)
-      call write_numbers(io, "time", frames%time(0:n))
+      call write_numbers(io, "time", frames%time(0:n:every))
       call write_numbers(io, "corners", [x_min, x_max])
       call write_numbers(io, "numbers", [duration, particle_size, low, high])
       write(io, '(a, i0, a)') 'const fine = ', FINE, ';'
@@ -80,7 +82,7 @@ contains
       allocate(xy(2, np), colour(np))
       scale = FINE/(x_max(1) - x_min(1))
       write(io, '(a)') 'const positions = ['
-      do f = 0, n
+      do f = 0, n, every
          xy(1, :) = nint(scale*(frames%x(1, :, f) - x_min(1)))
          xy(2, :) = nint(scale*(frames%x(2, :, f) - x_min(2)))
          write(io, '(a)', advance="no") '"'
@@ -92,7 +94,7 @@ contains
       ! The colour of every particle: a letter, from A on
       allocate(character(np) :: letters)
       write(io, '(a)') 'const colours = ['
-      do f = 0, n
+      do f = 0, n, every
          if (has_bodies) then
             colour = modulo(nint(frames%values(:, f)) - 1, N_CATEGORY)
          else
@@ -111,7 +113,7 @@ contains
       if (present(history)) then
          do k = 1, size(history, 1)
             write(io, '(a)', advance="no") '['
-            do f = 0, n
+            do f = 0, n, every
                step = nint(real(f, wp)*frames%n_steps/frames%n_frames)
                write(io, '(es14.6e3, a)', advance="no") history(k, step), ","
             end do

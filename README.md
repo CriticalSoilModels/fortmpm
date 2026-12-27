@@ -46,11 +46,17 @@ and [csm-tensors](https://github.com/CriticalSoilModels/csm-tensors) must be in 
 ```sh
 pixi run test                      # with ifx, compiled for speed
 pixi run test-debug                # the same with array and other checks
-pixi run example vibrating_bar     # writes a CSV and plots to output/vibrating_bar/
-pixi run example soil_column       # soil from critical-soil-models under its own weight, output/soil_column/
-pixi run example soil_collapse     # 2D: a block of soil slides out, with a GIF in output/soil_collapse/
-pixi run example soil_column_mc    # the same with Mohr-Coulomb: does it yield? output/soil_column_mc/
+pixi run vibrating_bar             # writes a CSV and plots to output/vibrating_bar/
+pixi run soil_column               # soil from critical-soil-models under its own weight, output/soil_column/
+pixi run soil_collapse             # 2D: a block of soil slides out, with a GIF in output/soil_collapse/
+pixi run soil_column_mc            # the same with Mohr-Coulomb: does it yield? output/soil_column_mc/
 ```
+
+Every example has a task with its name, which runs it with ifx and the number of threads that was fastest.
+`pixi run example NAME THREADS` runs it on another number.
+
+Compiler flags are in `fpm.toml`, as profiles that everybody uses: `debug`, `release`, `native` (faster, only for this processor) and
+`quick` (a shorter build with LFortran). For example, in `pixi shell -e ifx`: `scripts/fpm.sh run --profile native --example two_disks`.
 
 `pixi run gui` opens a window for the cantilever: change the mesh, the particles and the stiffness without recompiling. It is
 a separate project in `gui/`, so fortMPM itself does not need Qt. It is compiled with LFortran, in its fastest mode.

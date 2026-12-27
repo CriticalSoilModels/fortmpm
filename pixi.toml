@@ -28,7 +28,6 @@ scripts = ["scripts/activate.sh"]
 
 [activation.env]
 FPM_FC = "lfortran"
-FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --strict-array-bounds-checking --openmp"
 LFORTRAN_LINKER = "gcc"
 
 [tasks]
@@ -36,14 +35,13 @@ notes = "typst compile --root . notes/fortmpm.typ"
 
 # LFortran, for larger models: its programs were the fastest, but see example-lfortran-fast
 [tasks.test-lfortran]
-cmd = "scripts/fpm.sh test"
+cmd = "scripts/fpm.sh test --profile debug"
 
 # Without --separate-compilation, LFortran compiles the whole library again for each of the programs in example/, at the link
 # step: a minute or more after every change. With it the build is short, and the programs run up to 40 % slower.
 [tasks.example-lfortran]
-cmd = "scripts/fpm.sh run --profile release --example {{ name }}"
+cmd = "scripts/fpm.sh run --profile quick --example {{ name }}"
 args = ["name"]
-env = { FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --strict-array-bounds-checking --openmp --separate-compilation" }
 
 # The fastest programs, but it takes minutes to build, without printing much. For long runs
 [tasks.example-lfortran-fast]
@@ -53,12 +51,12 @@ args = ["name"]
 # One thread for the tests: test-drive runs them in parallel, and with gfortran that crashed in 4 of 200 runs
 [tasks.test-gfortran]
 cmd = "scripts/fpm.sh test --profile debug --runner 'env OMP_NUM_THREADS=1'"
-env = { FPM_FC = "gfortran", FPM_FFLAGS = "-fopenmp" }
+env = { FPM_FC = "gfortran" }
 
 [tasks.example-gfortran]
 cmd = "scripts/fpm.sh run --profile release --example {{ name }}"
 args = ["name"]
-env = { FPM_FC = "gfortran", FPM_FFLAGS = "-fopenmp" }
+env = { FPM_FC = "gfortran" }
 
 # ifx is the default: quick to build, and close to the fastest programs. Not open source: Intel's licence applies.
 # It has its own environment, which pixi downloads the first time a task needs it. gcc compiles the C sources.
@@ -68,7 +66,6 @@ ifx_linux-64 = "2026.*"
 [feature.ifx.activation.env]
 FPM_FC = "ifx"
 FPM_CC = "gcc"
-FPM_FFLAGS = "-qopenmp"
 FPM_LDFLAGS = "-Wl,-rpath,$CONDA_PREFIX/lib"
 
 [feature.ifx.tasks.test]
@@ -77,9 +74,26 @@ cmd = "scripts/fpm.sh test --profile release"
 [feature.ifx.tasks.test-debug]
 cmd = "scripts/fpm.sh test --profile debug"
 
+# Any example, on 8 threads unless told otherwise: pixi run example soil_collapse 4
 [feature.ifx.tasks.example]
-cmd = "scripts/fpm.sh run --profile release --example {{ name }}"
-args = ["name"]
+cmd = "OMP_NUM_THREADS={{ threads }} scripts/fpm.sh run --profile release --example {{ name }}"
+args = ["name", { arg = "threads", default = "8" }]
+
+# Every example with the number of threads that was fastest on a laptop with 12 cores: pixi run soil_collapse
+# Starting threads takes time, so small models are faster on one.
+[feature.ifx.tasks]
+cantilever            = { depends-on = [{ task = "example", args = ["cantilever", "1"] }] }
+free_fall             = { depends-on = [{ task = "example", args = ["free_fall", "1"] }] }
+large_bar             = { depends-on = [{ task = "example", args = ["large_bar", "1"] }] }
+soil_column           = { depends-on = [{ task = "example", args = ["soil_column", "1"] }] }
+soil_column_mc        = { depends-on = [{ task = "example", args = ["soil_column_mc", "1"] }] }
+soil_strip            = { depends-on = [{ task = "example", args = ["soil_strip", "1"] }] }
+thrown_block          = { depends-on = [{ task = "example", args = ["thrown_block", "1"] }] }
+vibrating_bar         = { depends-on = [{ task = "example", args = ["vibrating_bar", "1"] }] }
+vibrating_bar_wrapped = { depends-on = [{ task = "example", args = ["vibrating_bar_wrapped", "1"] }] }
+soil_collapse         = { depends-on = [{ task = "example", args = ["soil_collapse", "8"] }] }
+two_disks             = { depends-on = [{ task = "example", args = ["two_disks", "8"] }] }
+bouncy_castle         = { depends-on = [{ task = "example", args = ["bouncy_castle", "8"] }] }
 
 # The window for the cantilever, in gui/: Qt 6 and what is needed to compile qt-fortran's C++ part
 [feature.gui.dependencies]
@@ -91,11 +105,9 @@ libgl-devel = "*"
 # Windows are compiled with LFortran, fast math and no array checks, so that they respond quickly. Building takes about a minute
 [feature.gui.tasks.gui]
 cmd = "gui/run.sh run --profile release"
-env = { FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --openmp --fast --fast-math" }
 
 [feature.gui.tasks.test-gui]
 cmd = "gui/run.sh test --profile release"
-env = { FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --openmp --fast --fast-math" }
 
 # Only to compare speed. No tasks: see the notes for the flags it needs
 [feature.flang.dependencies]
