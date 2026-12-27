@@ -8,7 +8,8 @@
 module mod_mpm_plot
    use mod_mpm_kinds, only: wp
    use mod_mpm_analysis, only: frames_2d_t, make_folder
-   use fplotlib, only: figure, clf, plot, scatter, colorbar, xlabel, ylabel, xlim, ylim, legend, savefig, subplots_adjust, &
+   use fplotlib, only: figure, clf, plot, scatter, colorbar, xlabel, ylabel, xlim, ylim, legend, savefig, set_aspect, &
+                       subplots_adjust, &
                        add_frame, save_animation, draw_title => title, draw_grid => grid
    implicit none
    private
@@ -110,7 +111,7 @@ contains
 
    subroutine animate_particles(filename, frames, x_min, x_max, title, with_values, vmin, vmax, cmap, marker_size, &
                                 line, line_label, fps)
-      !! GIF of the recorded pictures. The colours mean the same in all of them.
+      !! GIF of the recorded pictures. The colours mean the same in all of them, and x and y have the same scale.
       character(*),      intent(in) :: filename              !! its folder is made if needed
       type(frames_2d_t), intent(in) :: frames
       real(wp),          intent(in) :: x_min(2), x_max(2)    !! corners of the picture
@@ -123,7 +124,7 @@ contains
       character(*),      intent(in), optional :: line_label
       real(wp),          intent(in), optional :: fps         !! pictures per second; left out: 20
 
-      real(wp), parameter :: figsize(2) = [8.0_wp, 3.6_wp]
+      real(wp) :: figsize(2)
       character(20) :: time_text
       real(wp) :: low, high, rate
       logical  :: has_colours
@@ -138,6 +139,7 @@ contains
       if (present(vmin)) low  = vmin
       if (present(vmax)) high = vmax
 
+      figsize = [8.0_wp, max(3.0_wp, min(8.0_wp, 6.4_wp*(x_max(2) - x_min(2))/(x_max(1) - x_min(1)) + 1.0_wp))]
       call make_folder(filename)
       call figure(figsize=figsize, dpi=min(90.0_wp, sqrt(MAX_GIF_PIXELS/((frames%n_frames + 1)*product(figsize)))))
       do f = 0, frames%next - 1
@@ -148,6 +150,7 @@ contains
          else
             call draw_particles(frames%x(:, :, f), x_min, x_max, marker_size=marker_size)
          end if
+         call set_aspect(1.0_wp)
          if (present(line)) then
             if (present(line_label)) then
                call plot(line(1, :), line(2, :), "k--", label=line_label)

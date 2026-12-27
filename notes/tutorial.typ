@@ -1411,7 +1411,15 @@ The four 2D examples now write a GIF as well. In `soil_strip` the movement is dr
 - #decided (user) *qt-fortran* (Jacob Williams) for windows. It is at an early stage, so it is pinned to one commit. `pixi run gui` starts the window; `pixi run test-gui` checks its model.
 - It is a separate project in `gui/`, so fortMPM does not need Qt. `gui/src/cantilever_model.f90` is the model with run-time numbers, `gui/app/cantilever_gui.f90` the window: cells in the height, particles per cell side, shape functions, Young's modulus and speed. A change of any but the speed starts again.
 - Checks: with the example's numbers the largest tip deflection is the example's, 232.121 mm, also after a restart. All 96 meshes the window offers run for five steps.
-- *With LFortran* (user's request): `pixi run gui-lfortran`, with `--fast --fast-math` and no array checks. qt-fortran compiles with it too. Same tip deflection, 232.121 mm. The clean build took 74 s. The model check, three runs each: 1.6 to 1.9 s with LFortran, 1.7 to 2.1 s with ifx, so no clear difference.
+- #decided (user) *Windows are compiled with LFortran*, in its fastest mode, so that they respond quickly: `pixi run gui`, with `--fast --fast-math` and no array checks. qt-fortran compiles with it too. Same tip deflection, 232.121 mm. The clean build took 74 s. The model check, three runs each: 1.6 to 1.9 s with LFortran, 1.7 to 2.1 s with ifx, so no clear difference.
+
+*Question (user):* why the thin beam formula, and what does it mean?
+
+- It is the known answer to check MPM against. Thin: much longer than high, so the beam only bends. Cross-sections stay flat and at a right angle to the centre line, and shear is ignored.
+- $rho H (partial^2 w)/(partial t^2) + E I (partial^4 w)/(partial x^4) = rho g H$, with $E I = E H^3 \/ (12 (1 - nu^2))$ in plane strain. Solved with the first three vibration shapes.
+- At rest $rho g H L^4 \/ (8 E I) = 113$ mm. Gravity comes on at once, so the beam swings to about twice that, 229 mm.
+- #insight MPM gives 232.1 mm. Our beam is 8 to 1, so it also shears: with shear added the formula gives about 232.7 mm. Most of the difference is the formula's simplification.
+- #question (open) What happens to the deflection at rest if $H$ is doubled?
 
 === S10.16 ParaView, result files and restarts (2026-12-27)
 
@@ -1422,3 +1430,22 @@ The four 2D examples now write a GIF as well. In `soil_strip` the movement is dr
 - #proposed *HDF5 for both.* Results in the VTKHDF layout, which is HDF5 that ParaView reads. Restarts in our own plain layout: time, step, grid settings, particles, and the state of the soil models, in full precision.
 - #proposed *Test of a restart:* a run stopped halfway and continued must give the same numbers as one that never stopped.
 - #todo Not tested: the installed ParaView is 5.11, probably too old for VTKHDF with time steps; and HDF5's Fortran modules only work with the compiler that built them, so with ifx we may have to call its C interface.
+
+=== S10.17 Two disks that collide (2026-12-27)
+
+- *Request (user):* two spheres in contact with MPM's built-in contact, as Sulsky did. `example/contact/two_disks.f90`: $E = 1$ kPa, $nu = 0.3$, $rho = 1$ t/m³, radius 0.2 m, speeds $plus.minus (0.1, 0.1)$ m/s, 20 cells per metre. The setup is taken from later papers that repeat it, not checked in Sulsky et al. (1994). In plane strain the disks are long cylinders. Real spheres that meet head on need axisymmetry.
+- New: `create_particles` from any set of points, and `disk_points`. GIFs now have the same scale in x and y.
+- *Built-in contact:* a node has one velocity, so particles near the same node move together. No algorithm is needed, but bodies touch before their surfaces meet, and cannot slide freely.
+
+#table(columns: 5,
+  [*Cell size (m)*], [*First stress (s)*], [*Gap then (cells)*], [*Speed kept*], [*Energy left*],
+  [0.05], [1.05], [3.1], [0.903], [98.7 %],
+  [0.025], [1.35], [2.7], [0.926], [99.6 %],
+  [0.0125], [1.46], [3.0], [0.925], [100.7 %],
+)
+
+- The surfaces should meet at 1.586 s. #insight The gap is about three cells on every grid, so it shrinks with the cells but does not go away. For the PFFP this is why contact at the real surface is planned.
+- The total momentum is zero to rounding. The speed that is not kept is in the vibration of the disks.
+- #question (open) On the coarse grid the total energy drops by about 9 % while they touch and comes back afterwards; on the finest it ends 0.7 % too high. Not explained.
+
+*Exact solutions:* none that is simple for two disks. For two *spheres*, Hertz's theory (slow, elastic, small contact). For two equal *bars* that meet end to end, the wave equation: they touch for $2 L \/ c$ with stress $rho c v$, where each has speed $v$, and separate with their speeds swapped. #proposed The bars as a 1D test of contact, and Hertz once axisymmetry works.

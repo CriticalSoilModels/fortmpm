@@ -3,7 +3,7 @@ module test_model_2d
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, grid_2d_t, particles_2d_t, &
-                      create_grid, set_wall, create_particles, step_motion, material_t, create_material, &
+                      create_grid, set_wall, create_particles, disk_points, step_motion, material_t, create_material, &
                       assign_particles, update_stress, mpm_status_t, MPM_BAD_INPUT, MPM_OUTSIDE_GRID
    implicit none
    private
@@ -18,12 +18,14 @@ contains
    subroutine collect_model_2d(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(7))
+      allocate(testsuite(9))
       testsuite = [ &
          new_unittest("create 2D grid, linear", test_linear), &
          new_unittest("create 2D grid, quadratic", test_quadratic), &
          new_unittest("create 2D grid, wrong input", test_wrong_input), &
          new_unittest("create 2D particles", test_create_particles), &
+         new_unittest("create 2D particles, two disks", test_disks), &
+         new_unittest("step 2D, a collision keeps momentum and is symmetric", test_collision), &
          new_unittest("step 2D, thrown block", test_thrown_block), &
          new_unittest("step 2D, strip with rollers is the 1D column", test_strip), &
          new_unittest("step 2D, a particle that leaves is reported", test_leaves)]
@@ -89,6 +91,61 @@ contains
       if (allocated(error)) return
       call check(error, all(abs(block%vol - 0.25_wp) < tol) .and. all(abs(block%m - 0.75_wp) < tol), "wrong volume or mass")
    end subroutine test_create_particles
+
+   subroutine test_disks(error)
+      !! Area, centre and edge of a disk, and wrong input.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: pi = acos(-1.0_wp), centre(2) = [1.0_wp, -2.0_wp], radius = 0.5_wp, spacing = 0.01_wp
+      type(particles_2d_t) :: disk
+      type(mpm_status_t)   :: status
+
+      call create_particles(disk, x=disk_points(centre, radius, spacing), vol=spacing**2, rho=2.0_wp)
+      call check(error, abs(sum(disk%m) - 2*pi*radius**2) < 0.01_wp*2*pi*radius**2, "wrong mass")
+      if (allocated(error)) return
+      call check(error, all(abs(sum(disk%x, dim=2)/disk%np - centre) < tol), "wrong centre")
+      if (allocated(error)) return
+      call check(error, maxval(norm2(disk%x - spread(centre, 2, disk%np), dim=1)) <= radius, "a point outside the disk")
+      if (allocated(error)) return
+      call create_particles(disk, x=disk_points(centre, radius, spacing), vol=0.0_wp, rho=2.0_wp, status=status)
+      call check(error, status%code, MPM_BAD_INPUT, "a volume of zero must be refused")
+   end subroutine test_disks
+
+   subroutine test_collision(error)
+      !! Two equal disks meet head on. They must bounce back, as mirror images of each other, with no total momentum.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: h = 0.05_wp, radius = 0.2_wp, spacing = h/2, speed = 0.1_wp, dt = 0.01_wp
+      type(grid_2d_t)      :: grid
+      type(particles_2d_t) :: disks
+      type(material_t)     :: materials(1)
+      integer  :: n, step, b, p_i
+      real(wp) :: mirrored
+
+      do b = 1, size(bases)
+         call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=h, n_cells=[24, 12], basis=bases(b))
+         n = size(disk_points([0.35_wp, 0.3_wp], radius, spacing), 2)
+         call create_particles(disks, x=reshape([disk_points([0.35_wp, 0.3_wp], radius, spacing), &
+                               disk_points([0.85_wp, 0.3_wp], radius, spacing)], [2, 2*n]), vol=spacing**2, rho=1.0_wp)
+         disks%vel(1, :n)     = speed
+         disks%vel(1, n + 1:) = -speed
+         call create_material(materials(1), linear_elastic_model(G=0.4_wp, nu=0.3_wp))
+         call assign_particles(materials, disks%mat)
+         do step = 1, 200
+            call step_motion(grid, disks, dt, "musl", 1.0_wp)
+            call update_stress(materials, disks%deps, INTEGRATION_EULER, disks%sig)
+         end do
+         call check(error, all(abs(matmul(disks%vel, disks%m)) < 1.0e-12_wp*speed), "total momentum must stay zero")
+         if (allocated(error)) return
+         call check(error, sum(disks%vel(1, :n))/n < -0.5_wp*speed, "the disks must bounce back")
+         if (allocated(error)) return
+         mirrored = 0.0_wp                     ! points are stored row by row, so a row of the second disk runs the other way
+         do p_i = 1, n
+            mirrored = max(mirrored, minval(abs(disks%x(1, n + 1:) - (1.2_wp - disks%x(1, p_i))) + &
+                                            abs(disks%x(2, n + 1:) - disks%x(2, p_i))))
+         end do
+         call check(error, mirrored < 1.0e-10_wp, "the disks must stay mirror images")
+         if (allocated(error)) return
+      end do
+   end subroutine test_collision
 
    subroutine test_thrown_block(error)
       !! A free block thrown sideways under gravity moves without strain. After n steps v = (2, -g n dt), and it has moved

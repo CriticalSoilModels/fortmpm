@@ -16,7 +16,7 @@ module mod_mpm_model_2d
    implicit none
    private
    public :: grid_2d_t, particles_2d_t
-   public :: create_grid, set_wall, create_particles, step_motion
+   public :: create_grid, set_wall, create_particles, disk_points, step_motion
 
    interface create_grid
       module procedure create_grid_2d
@@ -24,6 +24,7 @@ module mod_mpm_model_2d
 
    interface create_particles
       module procedure create_particles_plane_strain
+      module procedure create_particles_at_points
    end interface create_particles
 
    interface step_motion
@@ -210,8 +211,8 @@ contains
       type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
 
       type(mpm_status_t) :: problem
-      real(wp) :: vol
-      integer  :: i, j, p_i, n
+      real(wp), allocatable :: x(:,:)
+      integer :: i, j, p_i
 
       if (.not. all(length > 0.0_wp)) then
          problem = input_error("create_particles", "length must be positive")
@@ -223,20 +224,44 @@ contains
       call report(problem, status)
       if (problem%failed()) return
 
-      n = np(1)*np(2)
-      particles%np = n
-      allocate(particles%x(2, n), particles%x_start(2, n))
+      allocate(x(2, np(1)*np(2)))
       p_i = 0
       do j = 1, np(2)
          do i = 1, np(1)
             p_i = p_i + 1
-            particles%x(1, p_i) = x_min(1) + (real(i, wp) - 0.5_wp)*length(1)/np(1)
-            particles%x(2, p_i) = x_min(2) + (real(j, wp) - 0.5_wp)*length(2)/np(2)
+            x(1, p_i) = x_min(1) + (real(i, wp) - 0.5_wp)*length(1)/np(1)
+            x(2, p_i) = x_min(2) + (real(j, wp) - 0.5_wp)*length(2)/np(2)
          end do
       end do
-      particles%x_start = particles%x
+      call create_particles_at_points(particles, x, (length(1)/np(1))*(length(2)/np(2)), rho, status)
+   end subroutine create_particles_plane_strain
 
-      vol = (length(1)/np(1))*(length(2)/np(2))
+   pure subroutine create_particles_at_points(particles, x, vol, rho, status)
+      !! Equal particles at the given positions, for any shape and for several bodies: put their points in one array.
+      !! At rest, free of stress and with no external force, as for a rectangle.
+      type(particles_2d_t), intent(out) :: particles
+      real(wp), intent(in) :: x(:,:)   !! positions (2, np)
+      real(wp), intent(in) :: vol      !! volume of each particle, per metre in z in plane strain
+      real(wp), intent(in) :: rho      !! density
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
+
+      type(mpm_status_t) :: problem
+      integer :: n
+
+      n = size(x, 2)
+      if (size(x, 1) /= 2 .or. n < 1) then
+         problem = input_error("create_particles", "x must be (2, np), with at least one particle")
+      else if (.not. vol > 0.0_wp) then
+         problem = input_error("create_particles", "vol must be positive")
+      else if (.not. rho > 0.0_wp) then
+         problem = input_error("create_particles", "rho must be positive")
+      end if
+      call report(problem, status)
+      if (problem%failed()) return
+
+      particles%np = n
+      allocate(particles%x(2, n), source = x)
+      allocate(particles%x_start(2, n), source = x)
       allocate(particles%vol(n), source = vol)
       allocate(particles%m(n), source = rho*vol)
       allocate(particles%vel(2, n), source = 0.0_wp)
@@ -246,7 +271,31 @@ contains
       allocate(particles%sig(6, n), source = 0.0_wp)
       allocate(particles%f_ext(2, n), source = 0.0_wp)
       allocate(particles%mat(n), source = 1)
-   end subroutine create_particles_plane_strain
+   end subroutine create_particles_at_points
+
+   pure function disk_points(centre, radius, spacing) result(x)
+      !! The points of a square pattern that lie inside a disk. Each stands for an area of spacing**2.
+      real(wp), intent(in) :: centre(2), radius
+      real(wp), intent(in) :: spacing          !! distance between points
+      real(wp), allocatable :: x(:,:)          !! positions (2, number of points)
+
+      real(wp) :: d(2)
+      integer  :: i, j, k, n, pass
+
+      n = ceiling(radius/spacing)
+      do pass = 1, 2                           ! count them, then store them
+         k = 0
+         do j = 1 - n, n
+            do i = 1 - n, n
+               d = (real([i, j], wp) - 0.5_wp)*spacing
+               if (sum(d**2) > radius**2) cycle
+               k = k + 1
+               if (pass == 2) x(:, k) = centre + d
+            end do
+         end do
+         if (pass == 1) allocate(x(2, k))
+      end do
+   end function disk_points
 
    pure subroutine step_motion_2d(grid, particles, dt, scheme, flip_fraction, status)
       !! One time step of everything except the soil model: velocities, strains, volumes and positions.

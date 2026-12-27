@@ -88,20 +88,14 @@ cxx-compiler = "*"
 pkg-config = "*"
 libgl-devel = "*"
 
+# Windows are compiled with LFortran, fast math and no array checks, so that they respond quickly. Building takes about a minute
 [feature.gui.tasks.gui]
 cmd = "gui/run.sh run --profile release"
+env = { FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --openmp --fast --fast-math" }
 
 [feature.gui.tasks.test-gui]
 cmd = "gui/run.sh test --profile release"
-
-# The same with LFortran, fast math and no array checks. Takes over a minute to build
-[feature.gui.tasks.gui-lfortran]
-cmd = "gui/run.sh run --profile release"
-env = { FPM_FC = "lfortran", FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --openmp --fast --fast-math" }
-
-[feature.gui.tasks.test-gui-lfortran]
-cmd = "gui/run.sh test --profile release"
-env = { FPM_FC = "lfortran", FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --openmp --fast --fast-math" }
+env = { FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --openmp --fast --fast-math" }
 
 # Only to compare speed. No tasks: see the notes for the flags it needs
 [feature.flang.dependencies]
@@ -111,4 +105,4 @@ flang-rt_linux-64 = "23.*"
 [environments]
 flang = ["flang"]
 ifx = ["ifx"]
-gui = ["ifx", "gui"]
+gui = ["gui"]

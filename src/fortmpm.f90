@@ -12,7 +12,8 @@ module fortmpm
       update_strain, move_particles
    use mod_mpm_stress, only: rotate_stress
    use mod_mpm_model_1d, only: grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion
-   use mod_mpm_model_2d, only: grid_2d_t, particles_2d_t, create_grid, set_wall, create_particles, step_motion
+   use mod_mpm_model_2d, only: grid_2d_t, particles_2d_t, create_grid, set_wall, create_particles, disk_points, &
+                               step_motion
    use mod_mpm_material, only: material_t, create_material, assign_particles, update_stress
    use mod_mpm_analysis, only: kinetic_energy, centre_of_mass, frames_2d_t, create_frames, record_frame, make_folder, write_csv
    use mod_mpm_print, only: print_heading, print_result, print_columns, print_row
@@ -30,7 +31,7 @@ module fortmpm
    public :: pic_velocity, flip_velocity, update_particle_velocity, update_strain, move_particles
    public :: rotate_stress
    public :: grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion
-   public :: grid_2d_t, particles_2d_t, set_wall
+   public :: grid_2d_t, particles_2d_t, set_wall, disk_points
    public :: material_t, create_material, assign_particles, update_stress
    public :: kinetic_energy, centre_of_mass, frames_2d_t, create_frames, record_frame, make_folder, write_csv
    public :: print_heading, print_result, print_columns, print_row
