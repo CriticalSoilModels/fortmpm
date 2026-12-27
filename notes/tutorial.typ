@@ -1188,4 +1188,17 @@ A particle at (2.25, 1.5), linear shape functions. (1) Column and row of its bot
 - The four nodes are 8, 9, 13, 14, in the order of `shp`.
 - #confusion Counterclockwise (8, 9, 14, 13) is the usual finite element order, where elements can have any shape and the order says which corners are neighbours. On a regular grid that is not needed. The only rule: entry `a` of the
   weights and entry `a` of the node numbers are the same node. Switching only one would give node 14's weight (0.125) to node 13 (0.375).
-- #proposed Store the grid as one long list, `mass(node)`, `vel(2, node)`, not as a table `mass(i, j)`. Then the loops over nodes are the same in 2D and 3D. Only the function that calculates the node numbers knows the number of dimensions.
+- #decided (2026-12-26, user) Store the grid as one long list, `mass(node)`, `vel(2, node)`, not as a table `mass(i, j)`. Then the loops over nodes are the same in 2D and 3D. Only the function that calculates the node numbers knows the number of dimensions.
+- *Question* (user). Why does the order not matter here, unlike in FEM? Because we are on a regular grid and do not map to a reference element? _Yes, mainly._ Elements of any shape get their geometry from their corners, so a wrong order
+  crosses the sides or flips the element, and the Jacobian goes negative. Also, in FEM the order comes from a mesh file; here the weights and the numbers come from the same `i` and `j`. In FEM too it is only a convention that both sides must share.
+
+=== Lumped and consistent mass matrix
+
+*Question* (user). What is the difference in MPM? (Partly from general knowledge, no paper read.)
+$ M_(i j) = sum_p m_p N_i (x_p) N_j (x_p) quad "(consistent)", quad quad m_i = sum_p m_p N_i (x_p) = sum_j M_(i j) quad "(lumped)" $
+- Lumped is the row sum of consistent, because $sum_j N_j = 1$. fortMPM uses lumped.
+- Example: one particle, $m_p = 1$, $N = (0.75, 0.25)$: $M = mat(0.5625, 0.1875; 0.1875, 0.0625)$, lumped $(0.75, 0.25)$. The determinant is 0: one particle cannot fix two node velocities.
+  In MPM the consistent matrix is singular whenever there are too few particles, and it changes every step.
+- Lumped: no system to solve, momentum is still conserved, but moving velocity to the grid and back smooths it. That is part of why PIC loses energy.
+
+*S10.5* (open). The node number inside the double loop of `node_numbers` in `mpm_shape.f90`.
