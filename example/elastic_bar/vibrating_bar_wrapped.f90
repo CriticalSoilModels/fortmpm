@@ -43,8 +43,8 @@ program vibrating_bar_wrapped
    n_steps = nint(n_periods*period/dt)
 
    ! One extra cell past the free end, so the bar can stretch without leaving the grid
-   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar + 1, basis=BASIS_LINEAR)
-   grid%is_fixed(1) = .true.                         ! node 1 is at x = 0, on the wall
+   call create_grid(grid, x_min=0.0_wp, h=h, n_cells=n_cells_bar + 1, basis=BASIS_LINEAR)
+   grid%is_fixed(grid%node_min) = .true.                         ! the node at x = 0, on the wall
 
    call create_particles(bar, x_left=0.0_wp, length=bar_length, np=n_cells_bar*ppc, rho=rho)
    bar%vel = v0*sin(pi*bar%x/(2*bar_length))           ! first mode

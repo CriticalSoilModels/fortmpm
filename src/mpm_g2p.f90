@@ -5,7 +5,7 @@
 ! The blend mixes the two: flip_fraction = 0 is pure PIC, 1 is pure FLIP.
 module mod_mpm_g2p
    use mod_mpm_kinds, only: wp
-   use mod_mpm_constants, only: MAX_SHP, N_GHOST
+   use mod_mpm_constants, only: MAX_SHP
    use mod_mpm_shape, only: shape_functions
    implicit none
    private
@@ -19,9 +19,9 @@ contains
       real(wp), intent(in)  :: xp(:)        !! particle positions
       real(wp), intent(in)  :: x0           !! position of node 1
       real(wp), intent(in)  :: h            !! node spacing
-      integer,  intent(in)  :: nn           !! number of nodes, not counting ghosts
+      integer,  intent(in)  :: nn           !! number of nodes, ghosts included
       integer,  intent(in)  :: basis        !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
-      real(wp), intent(in)  :: grid_vel(1-N_GHOST:nn+N_GHOST)  !! nodal velocity at the end of the step
+      real(wp), intent(in)  :: grid_vel(nn)  !! nodal velocity at the end of the step
       real(wp), intent(out) :: vp(:)        !! particle velocities
 
       ! Local variables
@@ -45,9 +45,9 @@ contains
       real(wp), intent(in)    :: xp(:)        !! particle positions
       real(wp), intent(in)    :: x0           !! position of node 1
       real(wp), intent(in)    :: h            !! node spacing
-      integer,  intent(in)    :: nn           !! number of nodes, not counting ghosts
+      integer,  intent(in)    :: nn           !! number of nodes, ghosts included
       integer,  intent(in)    :: basis        !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
-      real(wp), intent(in)    :: grid_acc(1-N_GHOST:nn+N_GHOST)  !! nodal acceleration
+      real(wp), intent(in)    :: grid_acc(nn)  !! nodal acceleration
       real(wp), intent(in)    :: dt           !! time step
       real(wp), intent(inout) :: vp(:)        !! particle velocities: old on entry, new on exit
 
@@ -71,10 +71,10 @@ contains
       real(wp), intent(in)    :: xp(:)          !! particle positions
       real(wp), intent(in)    :: x0             !! position of node 1
       real(wp), intent(in)    :: h              !! node spacing
-      integer,  intent(in)    :: nn             !! number of nodes, not counting ghosts
+      integer,  intent(in)    :: nn             !! number of nodes, ghosts included
       integer,  intent(in)    :: basis          !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
-      real(wp), intent(in)    :: grid_vel(1-N_GHOST:nn+N_GHOST)    !! nodal velocity at the end of the step
-      real(wp), intent(in)    :: grid_acc(1-N_GHOST:nn+N_GHOST)    !! nodal acceleration
+      real(wp), intent(in)    :: grid_vel(nn)    !! nodal velocity at the end of the step
+      real(wp), intent(in)    :: grid_acc(nn)    !! nodal acceleration
       real(wp), intent(in)    :: dt             !! time step
       real(wp), intent(in)    :: flip_fraction  !! 0 = pure PIC, 1 = pure FLIP; 0.99 is common
       real(wp), intent(inout) :: vp(:)          !! particle velocities: old on entry, new on exit
@@ -101,9 +101,9 @@ contains
       real(wp), intent(in)    :: xp(:)        !! particle positions at the start of the step
       real(wp), intent(in)    :: x0           !! position of node 1
       real(wp), intent(in)    :: h            !! node spacing
-      integer,  intent(in)    :: nn           !! number of nodes, not counting ghosts
+      integer,  intent(in)    :: nn           !! number of nodes, ghosts included
       integer,  intent(in)    :: basis        !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
-      real(wp), intent(in)    :: grid_vel(1-N_GHOST:nn+N_GHOST)  !! nodal velocity
+      real(wp), intent(in)    :: grid_vel(nn)  !! nodal velocity
       real(wp), intent(in)    :: dt           !! time step
       real(wp), intent(out)   :: deps(:,:)    !! particle strain increments (6, np), tension positive
       real(wp), intent(inout) :: eps(:,:)     !! particle total strains (6, np)
@@ -132,9 +132,9 @@ contains
       !! Moves each particle with the grid velocity at its position, x = x + dt sum_i N_i v_i.
       real(wp), intent(in)    :: x0           !! position of node 1
       real(wp), intent(in)    :: h            !! node spacing
-      integer,  intent(in)    :: nn           !! number of nodes, not counting ghosts
+      integer,  intent(in)    :: nn           !! number of nodes, ghosts included
       integer,  intent(in)    :: basis        !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
-      real(wp), intent(in)    :: grid_vel(1-N_GHOST:nn+N_GHOST)  !! nodal velocity at the end of the step
+      real(wp), intent(in)    :: grid_vel(nn)  !! nodal velocity at the end of the step
       real(wp), intent(in)    :: dt           !! time step
       real(wp), intent(inout) :: xp(:)        !! particle positions
 

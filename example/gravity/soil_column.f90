@@ -60,8 +60,8 @@ program soil_column
    n_steps = nint(n_periods*period/dt)
 
    ! Two spare cells above the surface, for the soil to move into
-   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells+2, basis=basis)
-   grid%is_fixed(1) = .true.
+   call create_grid(grid, x_min=0.0_wp, h=h, n_cells=n_cells+2, basis=basis)
+   grid%is_fixed(grid%node_min) = .true.
    call create_particles(soil, x_left=0.0_wp, length=height, np=n_cells*ppc, rho=rho)
 
    call create_material(materials(1), linear_elastic_model(G=shear_modulus, nu=poisson))

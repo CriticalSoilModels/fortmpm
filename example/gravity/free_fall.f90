@@ -49,7 +49,7 @@ program free_fall
    t_end   = sqrt(2*fall/g)
    n_steps = nint(t_end/dt)
 
-   call create_grid(grid, x0=0.0_wp, h=h, n_cells=nint(grid_top/h), basis=BASIS_LINEAR)
+   call create_grid(grid, x_min=0.0_wp, h=h, n_cells=nint(grid_top/h), basis=BASIS_LINEAR)
    call create_particles(block, x_left=start_gap, length=block_length, np=np, rho=rho)
    block%f_ext = -block%m*g
 
@@ -116,11 +116,11 @@ contains
       !! The state at step k: the block on the left, height against time up to now on the right.
       integer, intent(in) :: k
       character(*), parameter :: blue = "#2a78d6", ink = "#0b0b0b", gray = "#c3c2b7"
-      real(wp) :: nodes(grid%nn), middle(np), spacing
+      real(wp) :: nodes(grid%node_max - grid%node_min + 1), middle(np), spacing
       character(40) :: label
       integer  :: j
 
-      nodes   = [(grid%x0 + (j - 1)*grid%h, j = 1, grid%nn)]
+      nodes   = [(grid%x0 + (j - 1)*grid%h, j = grid%node_min, grid%node_max)]
       middle  = 0.3_wp                               ! left of centre, clear of the legend
       spacing = block_length/np                      ! each particle sits at the centre of a piece this long
       write(label, '(a, f4.2, a)') "Falling block, t = ", time(k), " s"

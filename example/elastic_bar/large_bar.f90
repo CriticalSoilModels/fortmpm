@@ -59,8 +59,8 @@ program large_bar
    dt      = cfl*h/c
    n_steps = nint(n_periods*(2*pi/omega)/dt)
 
-   call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar+n_cells_extra, basis=basis)
-   grid%is_fixed(1) = .true.
+   call create_grid(grid, x_min=0.0_wp, h=h, n_cells=n_cells_bar+n_cells_extra, basis=basis)
+   grid%is_fixed(grid%node_min) = .true.
 
    call create_particles(bar, x_left=0.0_wp, length=bar_length, np=n_cells_bar*ppc, rho=rho)
    bar%vel = v0*sin(pi*bar%x/(2*bar_length))
@@ -105,14 +105,14 @@ program large_bar
 contains
 
    elemental integer function cell_of(x)
-      !! Number of the cell that holds position x. Cell 1 runs from node 1 to node 2.
+      !! Number of the cell that holds position x. Cell 1 is the first one in the domain.
       !! elemental: written for one x, but it can be called with a whole array.
       real(wp), intent(in) :: x
 
       ! Local variable
       integer :: i
 
-      cell_of = min(floor((x - grid%x0)/grid%h)+1, grid%nn - 1)
+      cell_of = min(floor((x - grid%x_min)/grid%h) + 1, grid%node_max - grid%node_min)
 
    end function cell_of
 
@@ -197,14 +197,14 @@ contains
       integer, intent(in) :: k, k_old
       character(*), parameter :: blue = "#257de0", orange = "#f47230", ink = "#191919", gray = "#c3c2b7"
       integer,  parameter :: n_exact = 100
-      real(wp) :: nodes(grid%nn), middle(size(x_history, 1)), x_exact(n_exact), sig_exact(n_exact)
+      real(wp) :: nodes(grid%node_max - grid%node_min + 1), middle(size(x_history, 1)), x_exact(n_exact), sig_exact(n_exact)
       real(wp) :: x_max, sig_max, bar_end
       logical  :: crossed(size(x_history, 1))
       type(axes) :: panel
       character(100) :: label
       integer  :: j
 
-      nodes   = [(grid%x0 + (j - 1)*grid%h, j = 1, grid%nn)]
+      nodes   = [(grid%x0 + (j - 1)*grid%h, j = grid%node_min, grid%node_max)]
       middle  = 0.5_wp
       crossed = cell_of(x_history(:, k)) /= cell_of(x_history(:, k_old))
 

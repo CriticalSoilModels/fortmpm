@@ -107,8 +107,8 @@ contains
       integer  :: step
 
       ! Two spare cells above the surface, for the soil to move into
-      call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells+2, basis=BASIS_QUADRATIC)
-      grid%is_fixed(1) = .true.
+      call create_grid(grid, x_min=0.0_wp, h=h, n_cells=n_cells+2, basis=BASIS_QUADRATIC)
+      grid%is_fixed(grid%node_min) = .true.
       call create_particles(soil, x_left=0.0_wp, length=height, np=np, rho=rho)
 
       ! The same constrained modulus in both cases, so the same wave speed. Residual = peak: no softening

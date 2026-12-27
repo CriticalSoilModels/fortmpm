@@ -2,7 +2,7 @@
 module test_force
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, N_GHOST, BASIS_LINEAR, BASIS_QUADRATIC, internal_force, external_force
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, internal_force, external_force
    use test_helpers, only: in_component_1
    implicit none
    private
@@ -51,7 +51,7 @@ contains
    subroutine check_force(error, xp, volp, sig, h, f_exact)
       type(error_type), allocatable, intent(out) :: error
       real(wp), intent(in) :: xp(:), volp(:), sig(:), h, f_exact(:)
-      real(wp) :: grid_f_int(1-N_GHOST:size(f_exact)+N_GHOST)
+      real(wp) :: grid_f_int(size(f_exact))
       integer  :: nn, p, j
 
       nn = size(f_exact)
@@ -77,7 +77,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
-      real(wp) :: xp(np), volp(np), sig(np), grid_f_int(1-N_GHOST:nn+N_GHOST)
+      real(wp) :: xp(np), volp(np), sig(np), grid_f_int(nn)
 
       call random_number(xp)
       call random_number(volp)
@@ -101,7 +101,7 @@ contains
    subroutine test_external_one(error)
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: f_exact(4) = [0.0_wp, 8.0_wp, 2.0_wp, 0.0_wp]
-      real(wp) :: grid_f_ext(1-N_GHOST:4+N_GHOST)
+      real(wp) :: grid_f_ext(4)
       integer  :: j
 
       grid_f_ext = 99.0_wp   ! leftovers from a previous step, which must be cleared
@@ -119,7 +119,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
-      real(wp) :: xp(np), fp(np), grid_f_ext(1-N_GHOST:nn+N_GHOST)
+      real(wp) :: xp(np), fp(np), grid_f_ext(nn)
 
       call random_number(xp)
       call random_number(fp)
@@ -138,7 +138,7 @@ contains
       !! Volume 2 and stress 10, so each nodal force is -20 times the gradient.
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: f_exact(5) = [0.0_wp, 5.0_wp, 10.0_wp, -15.0_wp, 0.0_wp]
-      real(wp) :: grid_f_int(1-N_GHOST:5+N_GHOST)
+      real(wp) :: grid_f_int(5)
 
       grid_f_int = 99.0_wp
       call internal_force([2.25_wp], [2.0_wp], in_component_1([10.0_wp], 99.0_wp), 0.0_wp, 1.0_wp, 5, &
@@ -153,7 +153,7 @@ contains
       !! Force 32, so the nodes get 1, 22 and 9.
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: f_exact(5) = [0.0_wp, 1.0_wp, 22.0_wp, 9.0_wp, 0.0_wp]
-      real(wp) :: grid_f_ext(1-N_GHOST:5+N_GHOST)
+      real(wp) :: grid_f_ext(5)
 
       grid_f_ext = 99.0_wp
       call external_force([2.25_wp], [32.0_wp], 0.0_wp, 1.0_wp, 5, BASIS_QUADRATIC, grid_f_ext)

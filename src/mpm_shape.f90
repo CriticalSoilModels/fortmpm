@@ -1,7 +1,7 @@
 ! Shape functions on a uniform 1D grid.
 !
 ! Node j is at x_j = x0 + (j - 1)*h, for j = 1, ..., nn.
-! Outside the grid there are N_GHOST more nodes at each end, numbered 0 and nn + 1.
+! Ghost nodes are ordinary nodes here: a grid with ghosts starts at the outermost one, so x0 is outside the domain.
 ! Cell i runs from node i to node i + 1, so there are nn - 1 cells.
 module mod_mpm_shape
    use mod_mpm_kinds, only: wp
@@ -155,14 +155,14 @@ contains
       end do
    end subroutine node_numbers
 
-   pure logical function is_inside(xp, x0, h, nn)
-      !! True if the point is on the grid, including exactly on the first or last node. False for NaN.
-      real(wp), intent(in) :: xp   !! position of the point
-      real(wp), intent(in) :: x0   !! position of node 1
-      real(wp), intent(in) :: h    !! node spacing
-      integer,  intent(in) :: nn   !! number of nodes
+   pure logical function is_inside(xp, x_min, x_max)
+      !! True if the point is in the domain, including exactly on either end. False for NaN.
+      !! The cells between a wall and its ghost node are outside.
+      real(wp), intent(in) :: xp      !! position of the point
+      real(wp), intent(in) :: x_min   !! left end of the domain
+      real(wp), intent(in) :: x_max   !! right end of the domain
 
-      is_inside = xp >= x0 .and. xp <= x0 + (nn - 1)*h
+      is_inside = xp >= x_min .and. xp <= x_max
    end function is_inside
 
 end module mod_mpm_shape

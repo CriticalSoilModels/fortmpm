@@ -15,13 +15,14 @@ contains
    subroutine collect_shape_2d(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(5))
+      allocate(testsuite(6))
       testsuite = [ &
          new_unittest("2D, linear, the particle of S10.1", test_table), &
          new_unittest("2D, weights add up to 1, gradients to 0", test_sums), &
          new_unittest("2D, gradients against finite differences", test_gradients), &
          new_unittest("2D, node numbers (S10.4)", test_node_numbers), &
-         new_unittest("2D, node numbers belong to the weights", test_node_positions)]
+         new_unittest("2D, node numbers belong to the weights", test_node_positions), &
+         new_unittest("2D, a ghost node has its own number", test_ghost_number)]
    end subroutine collect_shape_2d
 
    subroutine test_table(error)
@@ -125,6 +126,21 @@ contains
          if (allocated(error)) return
       end do
    end subroutine test_node_positions
+
+   subroutine test_ghost_number(error)
+      !! Domain of 5 x 4 nodes from (0, 0), h = 1, with a layer of ghosts around it: 7 in a row, and node 1 at (-1, -1).
+      !! The particle at (0.25, 1.1) feels columns 1 to 3, the first of them ghosts, and rows 2 to 4.
+      type(error_type), allocatable, intent(out) :: error
+      integer, parameter :: expected(9) = [8, 9, 10, 15, 16, 17, 22, 23, 24]
+      real(wp) :: unused(MAX_SHP), unused_2(MAX_SHP)
+      integer  :: node(MAX_SHP**2), n, i_first, j_first
+
+      call shape_functions(0.25_wp, -1.0_wp, 1.0_wp, 7, BASIS_QUADRATIC, n, i_first, unused, unused_2)
+      call shape_functions(1.1_wp, -1.0_wp, 1.0_wp, 6, BASIS_QUADRATIC, n, j_first, unused, unused_2)
+      call node_numbers(n, i_first, j_first, 7, node)
+      write(error_unit, '(a, 9i4, a, 9i4)') "       got ", node(1:9), "  expected ", expected
+      call check(error, all(node(1:9) == expected), "wrong node numbers next to the wall")
+   end subroutine test_ghost_number
 
    subroutine shape_2d(point, h, basis, n, shp, dshp)
       !! The way the solver will use it: the 1D functions once per direction, then combine. Grid from (0, 0), 5 x 5 nodes.

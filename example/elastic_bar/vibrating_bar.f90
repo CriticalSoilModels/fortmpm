@@ -6,7 +6,7 @@
 !   u(x, t) = (v0 / omega) sin(pi x / (2 L)) sin(omega t)
 ! The total energy, kinetic plus strain, should stay at its starting value.
 program vibrating_bar
-   use fortmpm, only: wp, BASIS_LINEAR, N_GHOST, particles_to_grid, internal_force, update_grid, update_particle_velocity, &
+   use fortmpm, only: wp, BASIS_LINEAR, particles_to_grid, internal_force, update_grid, update_particle_velocity, &
                       update_strain, move_particles, update_stress_elastic, is_inside
    use fplotlib, only: plot, xlabel, ylabel, title, grid, legend, savefig, figure
    implicit none
@@ -32,11 +32,11 @@ program vibrating_bar
    real(wp) :: xp(np), x_start(np), mp(np), vp(np), volp(np), eps(6, np), sig(6, np), deps(6, np)
 
    ! Grid
-   ! The arrays also hold N_GHOST ghost nodes at each end. Linear shape functions never reach them.
-   real(wp), dimension(1-N_GHOST:nn+N_GHOST) :: grid_mass, grid_mom, grid_f, grid_acc, grid_vel
-   real(wp), dimension(1-N_GHOST:nn+N_GHOST) :: grid_vel_strain           ! grid velocity used for the strain
-   real(wp), dimension(1-N_GHOST:nn+N_GHOST) :: zero_f, grid_acc_unused   ! for the second P2G of MUSL
-   logical,  dimension(1-N_GHOST:nn+N_GHOST) :: is_fixed
+   ! No ghost nodes: linear shape functions never reach past the ends
+   real(wp), dimension(nn) :: grid_mass, grid_mom, grid_f, grid_acc, grid_vel
+   real(wp), dimension(nn) :: grid_vel_strain           ! grid velocity used for the strain
+   real(wp), dimension(nn) :: zero_f, grid_acc_unused   ! for the second P2G of MUSL
+   logical,  dimension(nn) :: is_fixed
 
    ! Results, one value per step
    real(wp), allocatable :: time(:), tip_disp(:), tip_exact(:), kinetic(:), strain_energy(:)
@@ -109,7 +109,7 @@ program vibrating_bar
       call move_particles(x0, h, nn, BASIS_LINEAR, grid_vel, dt, xp)
 
       do p_i = 1, np
-         if (.not. is_inside(xp(p_i), x0, h, nn)) error stop "a particle left the grid"
+         if (.not. is_inside(xp(p_i), x0, x0 + (nn - 1)*h)) error stop "a particle left the grid"
       end do
 
       call record(step)

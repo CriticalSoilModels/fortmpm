@@ -27,7 +27,7 @@ contains
       type(grid_1d_t),      intent(out) :: grid
       type(particles_1d_t), intent(out) :: particles
 
-      call create_grid(grid, x0=0.0_wp, h=1.0_wp, n_cells=4, basis=BASIS_LINEAR)
+      call create_grid(grid, x_min=0.0_wp, h=1.0_wp, n_cells=4, basis=BASIS_LINEAR)
       call create_particles(particles, x_left=1.0_wp, length=2.0_wp, np=4, rho=1.0_wp)
    end subroutine small_model
 
@@ -98,7 +98,7 @@ contains
       real(wp) :: nan
 
       nan = ieee_value(1.0_wp, ieee_quiet_nan)
-      call check(error, .not. is_inside(nan, 0.0_wp, 1.0_wp, 5), "NaN is not inside")
+      call check(error, .not. is_inside(nan, 0.0_wp, 4.0_wp), "NaN is not inside")
       if (allocated(error)) return
 
       call small_model(grid, particles)

@@ -1,7 +1,7 @@
 ! Tests for the 1D set-up and step wrappers.
 module test_model_1d
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, N_GHOST, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, &
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, &
                       create_grid, create_particles, step_motion, update_stress_elastic
    implicit none
    private
@@ -35,15 +35,27 @@ contains
       type(error_type), allocatable, intent(out) :: error
       type(grid_1d_t) :: grid
 
-      call create_grid(grid, x0=-1.0_wp, h=0.5_wp, n_cells=4, basis=BASIS_QUADRATIC)
-      call check(error, grid%nn, 5, "4 cells need 5 nodes")
+      call create_grid(grid, x_min=-1.0_wp, h=0.5_wp, n_cells=4, basis=BASIS_QUADRATIC)
+      call check(error, grid%nn, 7, "4 cells need 5 nodes and 2 ghosts")
       if (allocated(error)) return
-      call check(error, lbound(grid%mass, 1) == 1 - N_GHOST .and. ubound(grid%mass, 1) == 5 + N_GHOST, &
+      call check(error, abs(grid%x0 + 1.5_wp) < tol .and. abs(grid%x_max - 1.0_wp) < tol, "wrong ends")
+      if (allocated(error)) return
+      call check(error, grid%node_min == 2 .and. grid%node_max == 6, "wrong nodes at the ends of the domain")
+      if (allocated(error)) return
+      call check(error, all(grid%ghost == [1, 7]) .and. all(grid%wall == [2, 6]) .and. all(grid%mirror == [3, 5]), &
+                 "wrong ghost, wall or mirror nodes")
+      if (allocated(error)) return
+      call check(error, lbound(grid%mass, 1) == 1 .and. ubound(grid%mass, 1) == 7, &
                  "wrong array bounds")
       if (allocated(error)) return
       call check(error, grid%basis, BASIS_QUADRATIC, "basis was not stored")
       if (allocated(error)) return
       call check(error, .not. any(grid%is_fixed), "nodes must start free")
+      if (allocated(error)) return
+
+      call create_grid(grid, x_min=-1.0_wp, h=0.5_wp, n_cells=4, basis=BASIS_LINEAR)
+      call check(error, grid%nn == 5 .and. size(grid%ghost) == 0 .and. grid%node_min == 1 .and. grid%node_max == 5, &
+                 "a linear grid needs no ghosts")
    end subroutine test_create_grid
 
    ! Length 2 from x = 1 in 4 particles: centres at 1.25, 1.75, 2.25, 2.75; volume 0.5, mass 3*0.5
@@ -100,7 +112,7 @@ contains
       type(grid_1d_t)      :: grid
       type(particles_1d_t) :: particles
 
-      call create_grid(grid, x0=0.0_wp, h=1.0_wp, n_cells=4, basis=basis)
+      call create_grid(grid, x_min=0.0_wp, h=1.0_wp, n_cells=4, basis=basis)
       call create_particles(particles, x_left=1.0_wp, length=2.0_wp, np=4, rho=3.0_wp)
       particles%vel = 2.0_wp
       call step_motion(grid, particles, 0.1_wp, scheme, 1.0_wp)
@@ -134,7 +146,7 @@ contains
       type(particles_1d_t) :: particles
       integer :: step
 
-      call create_grid(grid, x0=0.0_wp, h=1.0_wp, n_cells=4, basis=basis)
+      call create_grid(grid, x_min=0.0_wp, h=1.0_wp, n_cells=4, basis=basis)
       call create_particles(particles, x_left=1.0_wp, length=2.0_wp, np=4, rho=3.0_wp)
       particles%f_ext = -particles%m*g
       do step = 1, n
@@ -149,20 +161,21 @@ contains
    end subroutine check_step_fall
 
    subroutine test_wall_still(error)
-      !! Particles right up to a fixed wall at x = 0. The velocity there, 1/8 v(0) + 3/4 v(1) + 1/8 v(2), must be zero.
+      !! Particles right up to a fixed wall at x = 0. The velocity there must be zero: 1/8 of the ghost (node 1), 3/4 of
+      !! the wall node (2) and 1/8 of the mirror node (3).
       type(error_type), allocatable, intent(out) :: error
       type(grid_1d_t)      :: grid
       type(particles_1d_t) :: particles
       real(wp) :: v_wall
 
-      call create_grid(grid, x0=0.0_wp, h=1.0_wp, n_cells=4, basis=BASIS_QUADRATIC)
-      grid%is_fixed(1) = .true.
+      call create_grid(grid, x_min=0.0_wp, h=1.0_wp, n_cells=4, basis=BASIS_QUADRATIC)
+      grid%is_fixed(grid%node_min) = .true.
       call create_particles(particles, x_left=0.0_wp, length=3.0_wp, np=6, rho=3.0_wp)
       particles%vel = 2.0_wp
       call step_motion(grid, particles, 0.01_wp, "musl", 1.0_wp)
 
-      v_wall = (grid%vel(0) + 6*grid%vel(1) + grid%vel(2))/8
-      call check(error, abs(grid%vel(2)) > 0.1_wp, "the first node inside must move")
+      v_wall = (grid%vel(1) + 6*grid%vel(2) + grid%vel(3))/8
+      call check(error, abs(grid%vel(3)) > 0.1_wp, "the first node inside must move")
       if (allocated(error)) return
       call check(error, abs(v_wall) < tol, "the wall moves")
    end subroutine test_wall_still
@@ -216,8 +229,8 @@ contains
       dt      = 0.5_wp*h/c
       n_steps = nint(3.25_wp*(2*pi/omega)/dt)
 
-      call create_grid(grid, x0=0.0_wp, h=h, n_cells=n_cells_bar + n_cells_bar/2, basis=basis)
-      grid%is_fixed(1) = .true.
+      call create_grid(grid, x_min=0.0_wp, h=h, n_cells=n_cells_bar + n_cells_bar/2, basis=basis)
+      grid%is_fixed(grid%node_min) = .true.
       call create_particles(bar, x_left=0.0_wp, length=1.0_wp, np=2*n_cells_bar, rho=rho)
       bar%vel = v0*sin(pi*bar%x/2)
       x_tip = bar%x_start(bar%np)

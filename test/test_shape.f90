@@ -142,7 +142,7 @@ contains
       integer,  parameter :: nn = 4
       logical :: inside
 
-      inside = is_inside(xp, x0, h, nn)
+      inside = is_inside(xp, x0, x0 + (nn - 1)*h)
       call print_inputs(xp, x0, h, nn)
       write(error_unit, '(a, l1, a, l1)') "         is_inside: got ", inside, ", expected ", expected
       call check(error, inside .eqv. expected, message)

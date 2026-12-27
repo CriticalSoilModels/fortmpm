@@ -4,7 +4,7 @@
 ! know about them.
 module mod_mpm_model_1d
    use mod_mpm_kinds, only: wp
-   use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, N_GHOST
+   use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC
    use mod_mpm_status, only: mpm_status_t, MPM_OUTSIDE_GRID, input_error, particle_error, report
    use mod_mpm_shape, only: is_inside
    use mod_mpm_transfer, only: particles_to_grid
@@ -17,11 +17,20 @@ module mod_mpm_model_1d
    public :: create_grid, create_particles, step_motion
 
    type :: grid_1d_t
-      !! Uniform grid: node j is at x0 + (j - 1)*h. The arrays also hold N_GHOST ghost nodes at each end.
-      real(wp) :: x0                         !! position of node 1
+      !! Uniform grid over the domain from x_min to x_max. Node j is at x0 + (j - 1)*h, for j = 1, ..., nn.
+      !! For quadratic shape functions there is a ghost node outside each end: node 1 and node nn. Ghosts are numbered
+      !! like any other node, so only the ends of the domain and the wall conditions need to know about them.
+      real(wp) :: x_min                      !! left end of the domain
+      real(wp) :: x_max                      !! right end of the domain
+      integer  :: node_min                   !! node at x_min; fix it to make a wall there
+      integer  :: node_max                   !! node at x_max
+      real(wp) :: x0                         !! position of node 1, a ghost if there are any
       real(wp) :: h                          !! node spacing
-      integer  :: nn                         !! number of nodes, not counting ghosts
+      integer  :: nn                         !! number of nodes, ghosts included
       integer  :: basis                      !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      integer,  allocatable :: ghost(:)      !! ghost nodes; empty for linear shape functions
+      integer,  allocatable :: wall(:)       !! wall(k) is the end of the domain next to ghost(k)
+      integer,  allocatable :: mirror(:)     !! mirror(k) is as far inside that wall as ghost(k) is outside
       real(wp) :: min_mass = 1.0e-10_wp      !! nodes at or below this mass count as empty
       logical,  allocatable :: is_fixed(:)   !! true where the node is held still
       real(wp), allocatable :: mass(:)       !! nodal mass
@@ -49,16 +58,19 @@ module mod_mpm_model_1d
 
 contains
 
-   pure subroutine create_grid(grid, x0, h, n_cells, basis, status)
-      !! Uniform grid of n_cells cells starting at x0, with every node free and every field zero.
+   pure subroutine create_grid(grid, x_min, h, n_cells, basis, status)
+      !! Domain of n_cells cells starting at x_min, with every node free and every field zero.
+      !! Adds the ghost nodes the basis needs outside it: this is the only place that decides how many.
       type(grid_1d_t), intent(out) :: grid
-      real(wp), intent(in) :: x0       !! position of node 1
+      real(wp), intent(in) :: x_min    !! left end of the domain
       real(wp), intent(in) :: h        !! node spacing
-      integer,  intent(in) :: n_cells  !! number of cells, one less than the number of nodes
+      integer,  intent(in) :: n_cells  !! number of cells in the domain, not counting the ones outside it
       integer,  intent(in) :: basis    !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
       type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
 
       type(mpm_status_t) :: problem
+      integer :: n_ghost   ! ghost nodes outside each end
+      integer :: k
 
       if (.not. h > 0.0_wp) then
          problem = input_error("create_grid", "h must be positive")
@@ -70,17 +82,36 @@ contains
       call report(problem, status)
       if (problem%failed()) return
 
-      grid%x0 = x0
-      grid%h  = h
-      grid%nn = n_cells + 1
-      grid%basis = basis
+      ! Linear shape functions never reach past the domain. Quadratic ones reach one node.
+      n_ghost = 0
+      if (basis == BASIS_QUADRATIC) n_ghost = 1
 
-      allocate(grid%is_fixed(1-N_GHOST:grid%nn+N_GHOST), source = .false.)
-      allocate(grid%mass(1-N_GHOST:grid%nn+N_GHOST), source = 0.0_wp)
-      allocate(grid%mom(1-N_GHOST:grid%nn+N_GHOST), source = 0.0_wp)
-      allocate(grid%f(1-N_GHOST:grid%nn+N_GHOST), source = 0.0_wp)
-      allocate(grid%acc(1-N_GHOST:grid%nn+N_GHOST), source = 0.0_wp)
-      allocate(grid%vel(1-N_GHOST:grid%nn+N_GHOST), source = 0.0_wp)
+      grid%x_min    = x_min
+      grid%x_max    = x_min + n_cells*h
+      grid%node_min = n_ghost + 1
+      grid%node_max = n_ghost + n_cells + 1
+      grid%x0       = x_min - n_ghost*h
+      grid%h        = h
+      grid%nn       = n_cells + 1 + 2*n_ghost
+      grid%basis    = basis
+
+      ! Left ghosts, then right ones
+      allocate(grid%ghost(2*n_ghost), grid%wall(2*n_ghost), grid%mirror(2*n_ghost))
+      do k = 1, n_ghost
+         grid%ghost(k)  = grid%node_min - k
+         grid%wall(k)   = grid%node_min
+         grid%mirror(k) = grid%node_min + k
+         grid%ghost(n_ghost + k)  = grid%node_max + k
+         grid%wall(n_ghost + k)   = grid%node_max
+         grid%mirror(n_ghost + k) = grid%node_max - k
+      end do
+
+      allocate(grid%is_fixed(grid%nn), source = .false.)
+      allocate(grid%mass(grid%nn), source = 0.0_wp)
+      allocate(grid%mom(grid%nn), source = 0.0_wp)
+      allocate(grid%f(grid%nn), source = 0.0_wp)
+      allocate(grid%acc(grid%nn), source = 0.0_wp)
+      allocate(grid%vel(grid%nn), source = 0.0_wp)
    end subroutine create_grid
 
    pure subroutine create_particles(particles, x_left, length, np, rho, status)
@@ -145,7 +176,7 @@ contains
       type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
 
       ! Local variables
-      real(wp), dimension(1-N_GHOST:grid%nn+N_GHOST) :: &
+      real(wp), dimension(grid%nn) :: &
          vel_strain, &         ! grid velocity used for the strain
          f_ext, &              ! nodal external force
          zero_f, acc_unused    ! for the second P2G of MUSL
@@ -169,9 +200,9 @@ contains
       call external_force(particles%x, particles%f_ext, grid%x0, grid%h, grid%nn, grid%basis, f_ext)
       grid%f = grid%f + f_ext
 
-      call fold_ghosts(grid%nn, grid%is_fixed, grid%mass, grid%mom, grid%f)
+      call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%mass, grid%mom, grid%f)
       call update_grid(grid%nn, grid%mass, grid%mom, grid%f, dt, grid%is_fixed, grid%min_mass, grid%acc, grid%vel)
-      call mirror_ghosts(grid%nn, grid%is_fixed, grid%acc, grid%vel)
+      call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%acc, grid%vel)
 
       call update_particle_velocity(particles%x, grid%x0, grid%h, grid%nn, grid%basis, grid%vel, &
                                     grid%acc, dt, flip_fraction, particles%vel)
@@ -184,9 +215,9 @@ contains
          zero_f = 0.0_wp
          call particles_to_grid(particles%x, particles%m, particles%vel, grid%x0, grid%h, grid%nn, grid%basis, &
                                 grid%mass, grid%mom)
-         call fold_ghosts(grid%nn, grid%is_fixed, grid%mass, grid%mom, zero_f)
+         call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%mass, grid%mom, zero_f)
          call update_grid(grid%nn, grid%mass, grid%mom, zero_f, dt, grid%is_fixed, grid%min_mass, acc_unused, vel_strain)
-         call mirror_ghosts(grid%nn, grid%is_fixed, acc_unused, vel_strain)
+         call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, acc_unused, vel_strain)
       end select
 
       ! Strain before move, so the gradients are at the old positions
@@ -200,14 +231,14 @@ contains
    end subroutine step_motion
 
    pure function is_outside(grid, particles) result(outside)
-      !! True for every particle that is not on the grid.
+      !! True for every particle that is not in the domain.
       type(grid_1d_t),      intent(in) :: grid
       type(particles_1d_t), intent(in) :: particles
       logical :: outside(particles%np)
       integer :: p_i
 
       do p_i = 1, particles%np
-         outside(p_i) = .not. is_inside(particles%x(p_i), grid%x0, grid%h, grid%nn)
+         outside(p_i) = .not. is_inside(particles%x(p_i), grid%x_min, grid%x_max)
       end do
    end function is_outside
 

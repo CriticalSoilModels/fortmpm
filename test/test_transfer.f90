@@ -2,7 +2,7 @@
 module test_transfer
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, N_GHOST, BASIS_LINEAR, BASIS_QUADRATIC, particles_to_grid
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, particles_to_grid
    implicit none
    private
    public :: collect_transfer
@@ -56,7 +56,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), intent(in) :: xp(:), mp(:), vp(:), mass_exact(:), mom_exact(:)
       integer,  intent(in), optional :: basis   !! BASIS_LINEAR if left out
-      real(wp) :: grid_mass(1-N_GHOST:size(mass_exact)+N_GHOST), grid_mom(1-N_GHOST:size(mass_exact)+N_GHOST)
+      real(wp) :: grid_mass(size(mass_exact)), grid_mom(size(mass_exact))
       integer  :: nn, p, j, basis_used
 
       nn = size(mass_exact)
@@ -87,7 +87,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
-      real(wp) :: xp(np), mp(np), vp(np), grid_mass(1-N_GHOST:nn+N_GHOST), grid_mom(1-N_GHOST:nn+N_GHOST)
+      real(wp) :: xp(np), mp(np), vp(np), grid_mass(nn), grid_mom(nn)
 
       call random_number(xp)
       call random_number(mp)

@@ -2,14 +2,16 @@
 module test_grid
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, N_GHOST, fold_ghosts, update_grid, mirror_ghosts
-   use test_helpers, only: with_ghosts
+   use fortmpm, only: wp, fold_ghosts, update_grid, mirror_ghosts
    implicit none
    private
    public :: collect_grid
 
    real(wp), parameter :: tol = 1000*epsilon(1.0_wp)
    real(wp), parameter :: min_mass = 1.0e-10_wp
+
+   ! For the walls: a domain of 5 nodes, 2 to 6, with ghosts 1 and 7
+   integer, parameter :: ghost(2) = [1, 7], wall(2) = [2, 6], mirror(2) = [3, 5]
 
 contains
 
@@ -60,17 +62,16 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), intent(in) :: mass(:), mom(:), f(:), acc_exact(:), vel_exact(:)
       logical,  intent(in) :: is_fixed(:)
-      real(wp), dimension(1-N_GHOST:size(mass)+N_GHOST) :: grid_acc, grid_vel
-      logical  :: fixed(1-N_GHOST:size(mass)+N_GHOST)
+      real(wp), dimension(size(mass)) :: grid_acc, grid_vel
+      logical  :: fixed(size(mass))
       integer  :: j, nn
 
       nn = size(mass)
-      fixed = .false.
-      fixed(1:nn) = is_fixed
+      fixed = is_fixed
 
       grid_acc = 99.0_wp   ! leftovers from a previous step
       grid_vel = 99.0_wp
-      call update_grid(nn, with_ghosts(mass), with_ghosts(mom), with_ghosts(f), 0.1_wp, fixed, min_mass, &
+      call update_grid(nn, mass, mom, f, 0.1_wp, fixed, min_mass, &
                        grid_acc, grid_vel)
 
       write(error_unit, '(a, es8.1)') "       dt = 0.1, min_mass =", min_mass
@@ -95,9 +96,9 @@ contains
       type(error_type), allocatable, intent(out) :: error
       integer,  parameter :: nn = 50
       real(wp), parameter :: dt = 0.01_wp
-      real(wp), dimension(1-N_GHOST:nn+N_GHOST) :: mass, mom, f, grid_acc, grid_vel   ! ghosts are free nodes too
+      real(wp), dimension(nn) :: mass, mom, f, grid_acc, grid_vel
       real(wp) :: expected
-      logical  :: is_fixed(1-N_GHOST:nn+N_GHOST)
+      logical  :: is_fixed(nn)
 
       call random_number(mass)
       call random_number(mom)
@@ -118,7 +119,7 @@ contains
       call check(error, abs(sum(mass*grid_vel) - expected) < tol*nn, "wrong total momentum")
    end subroutine test_total_momentum
 
-   ! Fixed walls. 5 nodes, so the ghosts are 0 and 6, listed first and last below
+   ! Fixed walls. The ghosts are listed first and last below
 
    subroutine test_fold_left(error)
       !! S8.7: ghost with mass 1 and momentum -2, mirror node with 3 and 10. Together 4 and 12, so v = 3.
@@ -127,7 +128,7 @@ contains
                       mass=[1.0_wp, 5.0_wp, 3.0_wp, 1.0_wp, 1.0_wp, 1.0_wp, 2.0_wp], &
                       mom=[-2.0_wp, 0.0_wp, 10.0_wp, 1.0_wp, 1.0_wp, 1.0_wp, 7.0_wp], &
                       f=[4.0_wp, 0.0_wp, 6.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, 8.0_wp], &
-                      node=2, mass_exact=4.0_wp, mom_exact=12.0_wp, f_exact=2.0_wp, other=4, mass_other=1.0_wp)
+                      node=3, mass_exact=4.0_wp, mom_exact=12.0_wp, f_exact=2.0_wp, other=5, mass_other=1.0_wp)
    end subroutine test_fold_left
 
    subroutine test_fold_right(error)
@@ -137,7 +138,7 @@ contains
                       mass=[1.0_wp, 1.0_wp, 1.5_wp, 1.0_wp, 3.0_wp, 5.0_wp, 2.0_wp], &
                       mom=[7.0_wp, 0.0_wp, 1.0_wp, 1.0_wp, 6.0_wp, 0.0_wp, 4.0_wp], &
                       f=[8.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, 1.0_wp, 0.0_wp, -3.0_wp], &
-                      node=4, mass_exact=5.0_wp, mom_exact=2.0_wp, f_exact=4.0_wp, other=2, mass_other=1.5_wp)
+                      node=5, mass_exact=5.0_wp, mom_exact=2.0_wp, f_exact=4.0_wp, other=3, mass_other=1.5_wp)
    end subroutine test_fold_right
 
    subroutine check_fold(error, is_left_fixed, is_right_fixed, mass, mom, f, &
@@ -147,21 +148,18 @@ contains
       real(wp), intent(in) :: mass(:), mom(:), f(:)               ! ghost, 5 nodes, ghost
       integer,  intent(in) :: node, other                         ! the mirror node, and one that must not change
       real(wp), intent(in) :: mass_exact, mom_exact, f_exact, mass_other
-      integer,  parameter  :: nn = 5
-      real(wp), dimension(1-N_GHOST:nn+N_GHOST) :: grid_mass, grid_mom, grid_f
-      logical :: is_fixed(1-N_GHOST:nn+N_GHOST)
+      integer,  parameter  :: nn = 7
+      real(wp), dimension(nn) :: grid_mass, grid_mom, grid_f
+      logical :: is_fixed(nn)
 
-      grid_mass = 0.0_wp
-      grid_mom  = 0.0_wp
-      grid_f    = 0.0_wp
-      grid_mass(0:nn+1) = mass
-      grid_mom(0:nn+1)  = mom
-      grid_f(0:nn+1)    = f
+      grid_mass = mass
+      grid_mom  = mom
+      grid_f    = f
       is_fixed = .false.
-      is_fixed(1)  = is_left_fixed
-      is_fixed(nn) = is_right_fixed
+      is_fixed(wall(1)) = is_left_fixed
+      is_fixed(wall(2)) = is_right_fixed
 
-      call fold_ghosts(nn, is_fixed, grid_mass, grid_mom, grid_f)
+      call fold_ghosts(ghost, wall, mirror, is_fixed, grid_mass, grid_mom, grid_f)
 
       write(error_unit, '(a, i0, a)') "       mirror node ", node, ":       got  expected"
       write(error_unit, '(a, 2f10.4)') "         mass          ", grid_mass(node), mass_exact
@@ -178,32 +176,32 @@ contains
 
    subroutine test_mirror(error)
       type(error_type), allocatable, intent(out) :: error
-      integer,  parameter :: nn = 5
-      real(wp), dimension(1-N_GHOST:nn+N_GHOST) :: grid_acc, grid_vel
-      logical :: is_fixed(1-N_GHOST:nn+N_GHOST)
+      integer,  parameter :: nn = 7
+      real(wp), dimension(nn) :: grid_acc, grid_vel
+      logical :: is_fixed(nn)
 
-      grid_vel = with_ghosts([0.0_wp, 3.0_wp, 9.0_wp, -4.0_wp, 0.0_wp])
-      grid_acc = with_ghosts([0.0_wp, 5.0_wp, 9.0_wp, 7.0_wp, 0.0_wp])
+      grid_vel = [0.0_wp, 0.0_wp, 3.0_wp, 9.0_wp, -4.0_wp, 0.0_wp, 0.0_wp]
+      grid_acc = [0.0_wp, 0.0_wp, 5.0_wp, 9.0_wp, 7.0_wp, 0.0_wp, 0.0_wp]
       is_fixed = .false.
-      is_fixed(1)  = .true.
-      is_fixed(nn) = .true.
-      call mirror_ghosts(nn, is_fixed, grid_acc, grid_vel)
+      is_fixed(wall(1)) = .true.
+      is_fixed(wall(2)) = .true.
+      call mirror_ghosts(ghost, wall, mirror, is_fixed, grid_acc, grid_vel)
 
-      write(error_unit, '(a, 2f10.4)') "       left ghost velocity:  got, expected", grid_vel(0), -3.0_wp
-      write(error_unit, '(a, 2f10.4)') "       right ghost velocity: got, expected", grid_vel(nn+1), 4.0_wp
-      call check(error, abs(grid_vel(0) + 3) < tol .and. abs(grid_acc(0) + 5) < tol, "wrong left ghost")
+      write(error_unit, '(a, 2f10.4)') "       left ghost velocity:  got, expected", grid_vel(1), -3.0_wp
+      write(error_unit, '(a, 2f10.4)') "       right ghost velocity: got, expected", grid_vel(7), 4.0_wp
+      call check(error, abs(grid_vel(1) + 3) < tol .and. abs(grid_acc(1) + 5) < tol, "wrong left ghost")
       if (allocated(error)) return
-      call check(error, abs(grid_vel(nn+1) - 4) < tol .and. abs(grid_acc(nn+1) + 7) < tol, "wrong right ghost")
+      call check(error, abs(grid_vel(7) - 4) < tol .and. abs(grid_acc(7) + 7) < tol, "wrong right ghost")
       if (allocated(error)) return
-      call check(error, abs(grid_vel(2) - 3) < tol .and. abs(grid_vel(4) + 4) < tol, "the mirror nodes must not change")
+      call check(error, abs(grid_vel(3) - 3) < tol .and. abs(grid_vel(5) + 4) < tol, "the mirror nodes must not change")
    end subroutine test_mirror
 
    subroutine test_free_ends(error)
       !! No fixed node: nothing may change.
       type(error_type), allocatable, intent(out) :: error
-      integer,  parameter :: nn = 5
-      real(wp), dimension(1-N_GHOST:nn+N_GHOST) :: a, b, c, a_old, b_old, c_old
-      logical :: is_fixed(1-N_GHOST:nn+N_GHOST)
+      integer,  parameter :: nn = 7
+      real(wp), dimension(nn) :: a, b, c, a_old, b_old, c_old
+      logical :: is_fixed(nn)
 
       call random_number(a)
       call random_number(b)
@@ -212,8 +210,8 @@ contains
       b_old = b
       c_old = c
       is_fixed = .false.
-      call fold_ghosts(nn, is_fixed, a, b, c)
-      call mirror_ghosts(nn, is_fixed, b, c)
+      call fold_ghosts(ghost, wall, mirror, is_fixed, a, b, c)
+      call mirror_ghosts(ghost, wall, mirror, is_fixed, b, c)
       call check(error, all(a == a_old) .and. all(b == b_old) .and. all(c == c_old), "a free end was changed")
    end subroutine test_free_ends
 
