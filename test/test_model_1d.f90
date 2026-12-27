@@ -38,7 +38,7 @@ contains
       call create_grid(grid, x_min=-1.0_wp, h=0.5_wp, n_cells=4, basis=BASIS_QUADRATIC)
       call check(error, grid%nn, 7, "4 cells need 5 nodes and 2 ghosts")
       if (allocated(error)) return
-      call check(error, abs(grid%x0 + 1.5_wp) < tol .and. abs(grid%x_max - 1.0_wp) < tol, "wrong ends")
+      call check(error, abs(grid%x_node_1 + 1.5_wp) < tol .and. abs(grid%x_max - 1.0_wp) < tol, "wrong ends")
       if (allocated(error)) return
       call check(error, grid%node_min == 2 .and. grid%node_max == 6, "wrong nodes at the ends of the domain")
       if (allocated(error)) return

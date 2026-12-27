@@ -1229,3 +1229,13 @@ $ M_(i j) = sum_p m_p N_i (x_p) N_j (x_p) quad "(consistent)", quad quad m_i = s
 *Done* (2026-12-26, by Claude; the user agreed to the idea and did not need to write it). Both proposals above are now #decided and in the 1D code. `fold_ghosts` and `mirror_ghosts` loop over the lists of ghost, wall and mirror nodes, so they hold no row or column arithmetic.
 
 *Names* (user, 2026-12-26). #decided `i_first` and `j_first` are now `n_id_x` and `n_id_y`, and `dshp_x`, `dshp_y` are now `dshp_by_dx`, `dshp_by_dy`, with $z$ the same way later. The entries above keep the old names.
+
+=== `is_inside` in 2D, and what `x0` means (2026-12-26)
+
+*Question* (user). How should `is_inside` work beyond 1D? A wrapper, with a version per dimension below it?
+- #decided (user, done) No wrapper: make the function `elemental`. It then checks one direction, and `all(is_inside(x(:, p_i), x_min, x_max))` checks 1, 2 or 3. Tried in a small program with both compilers.
+- A wrapper (generic `interface`) is right when the calculation differs per dimension. The compiler picks by rank, and a point in 2D and one in 3D are both rank 1, so it could not tell those two apart anyway.
+
+#confusion (user) Why does `create_grid` take `x_min`? Is `x0` not the origin, so the start of the domain?
+- `x_min` is the start of the domain, the wall. `x0` is the position of node 1. They were the same until the ghosts were numbered from 1; for quadratic `x0` is now `x_min - h`.
+- #decided (user, done) `x0` is renamed to `x_node_1` in all the code, since `x0` reads as the origin. Older entries keep `x0`.

@@ -187,7 +187,7 @@ recommendation and becomes decided once it is agreed or implemented.
   - *In 2D and 3D:* call the same 1D routine once per direction and multiply, $N = N_x N_y N_z$. Store only the 1D values (3 directions, `max_shp` each), not all the products. Quadratic: 9 nodes per
     particle in 2D, 27 in 3D, against 4 and 8 for linear. Loop over nodes rather than use `i:last`, since the nodes are no longer consecutive.
   - Limit: only for grids of rectangular cells. Triangles, CPDI and curved patches need another routine.
-- #decided (2026-12-26, user) *Ghosts are ordinary nodes, numbered from 1, by the same rule in 1D and 2D.* `x0` is the outermost node, `nn` counts every node, and grid arrays run from 1 to `nn`. The grid type holds the domain (`x_min`, `x_max`, `node_min`, `node_max`) and lists of ghost, wall and mirror nodes. Done in 1D.
+- #decided (2026-12-26, user) *Ghosts are ordinary nodes, numbered from 1, by the same rule in 1D and 2D.* `x_node_1` (then called `x0`) is the outermost node, `nn` counts every node, and grid arrays run from 1 to `nn`. The grid type holds the domain (`x_min`, `x_max`, `node_min`, `node_max`) and lists of ghost, wall and mirror nodes. Done in 1D.
   - Why: with the ghosts outside 1 to `nn`, every new routine has to remember them, and in 2D column 0 of a row gets the number of the last node of the row below.
   - Models fix the wall with `grid%is_fixed(grid%node_min) = .true.`, not node 1.
   - Only as many ghosts as the basis needs: none for linear, one for quadratic. `create_grid` decides.

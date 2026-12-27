@@ -23,7 +23,7 @@ contains
          new_unittest("inside or outside the grid", test_is_inside)]
    end subroutine collect_shape
 
-   ! The three rows of the table in exercise S1.2: x0 = 0, h = 1, 4 nodes
+   ! The three rows of the table in exercise S1.2: x_node_1 = 0, h = 1, 4 nodes
 
    subroutine test_in_cell(error)
       type(error_type), allocatable, intent(out) :: error
@@ -44,15 +44,15 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), intent(in) :: xp, shp_exact(2)
       integer,  intent(in) :: i_exact
-      real(wp), parameter :: x0 = 0.0_wp, h = 1.0_wp
+      real(wp), parameter :: x_node_1 = 0.0_wp, h = 1.0_wp
       integer,  parameter :: nn = 4
       real(wp) :: shp(2), dshp_by_dx(2), dshp_exact(2)
       integer  :: i
 
       dshp_exact = [-1.0_wp, 1.0_wp]/h
-      call linear_shape_functions(xp, x0, h, nn, i, shp, dshp_by_dx)
+      call linear_shape_functions(xp, x_node_1, h, nn, i, shp, dshp_by_dx)
 
-      call print_inputs(xp, x0, h, nn)
+      call print_inputs(xp, x_node_1, h, nn)
       write(error_unit, '(a)') "                         got                 expected"
       write(error_unit, '(a, i10, 10x, i10)')       "         i         ", i, i_exact
       write(error_unit, '(a, 2f10.4, 2x, 2f10.4)')  "         shp       ", shp, shp_exact
@@ -70,21 +70,21 @@ contains
 
    subroutine test_identities(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
+      real(wp), parameter :: x_node_1 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, n_points = 1000
       real(wp) :: r, xp, x(2), shp(2), dshp_by_dx(2)
       integer  :: i, k
 
       do k = 1, n_points
          call random_number(r)
-         xp = x0 + r*h*(nn - 1)
-         call linear_shape_functions(xp, x0, h, nn, i, shp, dshp_by_dx)
-         x = x0 + h*[i - 1, i]   ! positions of nodes i and i + 1
+         xp = x_node_1 + r*h*(nn - 1)
+         call linear_shape_functions(xp, x_node_1, h, nn, i, shp, dshp_by_dx)
+         x = x_node_1 + h*[i - 1, i]   ! positions of nodes i and i + 1
 
          call check_identities(error, xp, nn, h, i, x, shp, dshp_by_dx)
          if (k == 1 .or. allocated(error)) then
             write(error_unit, '(a, i0, a, i0)') "         point ", k, " of ", n_points
-            call print_inputs(xp, x0, h, nn)
+            call print_inputs(xp, x_node_1, h, nn)
             write(error_unit, '(a, i10)')           "         i                              ", i
             write(error_unit, '(a, 2f10.4)')        "         shp                            ", shp
             write(error_unit, '(a, 2f10.4)')        "         dshp_by_dx                     ", dshp_by_dx
@@ -130,29 +130,29 @@ contains
       if (allocated(error)) return
       call check_inside(error, -0.1_wp, 0.0_wp, .false., "a point before the first node is outside")
       if (allocated(error)) return
-      call check_inside(error, 0.5_wp, 1.0_wp, .false., "a point before x0 = 1 is outside")
+      call check_inside(error, 0.5_wp, 1.0_wp, .false., "a point before x_min = 1 is outside")
    end subroutine test_is_inside
 
-   subroutine check_inside(error, xp, x0, expected, message)
+   subroutine check_inside(error, xp, x_min, expected, message)
       type(error_type), allocatable, intent(out) :: error
-      real(wp), intent(in) :: xp, x0
+      real(wp), intent(in) :: xp, x_min
       logical,  intent(in) :: expected
       character(len=*), intent(in) :: message
       real(wp), parameter :: h = 1.0_wp
       integer,  parameter :: nn = 4
       logical :: inside
 
-      inside = is_inside(xp, x0, x0 + (nn - 1)*h)
-      call print_inputs(xp, x0, h, nn)
+      inside = is_inside(xp, x_min, x_min + (nn - 1)*h)
+      call print_inputs(xp, x_min, h, nn)   ! no ghosts here, so node 1 is at x_min
       write(error_unit, '(a, l1, a, l1)') "         is_inside: got ", inside, ", expected ", expected
       call check(error, inside .eqv. expected, message)
    end subroutine check_inside
 
-   subroutine print_inputs(xp, x0, h, nn)
-      real(wp), intent(in) :: xp, x0, h
+   subroutine print_inputs(xp, x_node_1, h, nn)
+      real(wp), intent(in) :: xp, x_node_1, h
       integer,  intent(in) :: nn
       write(error_unit, '(a, f8.4, a, f8.4, a, f7.4, a, i0)') &
-         "       inputs: xp =", xp, ", x0 =", x0, ", h =", h, ", nn = ", nn
+         "       inputs: xp =", xp, ", x_node_1 =", x_node_1, ", h =", h, ", nn = ", nn
    end subroutine print_inputs
 
 end module test_shape

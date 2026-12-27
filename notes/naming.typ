@@ -50,7 +50,7 @@ All of these are applied in the code (2026-12-25).
 #table(
   columns: (1.4fr, 3.6fr),
   table.header([*Name*], [*Meaning*]),
-  [`x0`, `h`], [Position of node 1, a ghost if there are any; node spacing],
+  [`x_node_1`, `h`], [Position of node 1, a ghost if there are any; node spacing],
   [`x_min`, `x_max`], [Ends of the domain, without ghosts],
   [`basis`], [Which shape functions to use, `BASIS_LINEAR` or `BASIS_QUADRATIC`. Always the argument after `nn`],
   [`shp`, `dshp_by_dx`], [Shape functions $N$ and their gradients],

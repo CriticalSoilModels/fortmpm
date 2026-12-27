@@ -17,14 +17,14 @@ module mod_mpm_model_1d
    public :: create_grid, create_particles, step_motion
 
    type :: grid_1d_t
-      !! Uniform grid over the domain from x_min to x_max. Node j is at x0 + (j - 1)*h, for j = 1, ..., nn.
+      !! Uniform grid over the domain from x_min to x_max. Node j is at x_node_1 + (j - 1)*h, for j = 1, ..., nn.
       !! For quadratic shape functions there is a ghost node outside each end: node 1 and node nn. Ghosts are numbered
       !! like any other node, so only the ends of the domain and the wall conditions need to know about them.
       real(wp) :: x_min                      !! left end of the domain
       real(wp) :: x_max                      !! right end of the domain
       integer  :: node_min                   !! node at x_min; fix it to make a wall there
       integer  :: node_max                   !! node at x_max
-      real(wp) :: x0                         !! position of node 1, a ghost if there are any
+      real(wp) :: x_node_1                   !! position of node 1, a ghost if there are any
       real(wp) :: h                          !! node spacing
       integer  :: nn                         !! number of nodes, ghosts included
       integer  :: basis                      !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
@@ -90,7 +90,7 @@ contains
       grid%x_max    = x_min + n_cells*h
       grid%node_min = n_ghost + 1
       grid%node_max = n_ghost + n_cells + 1
-      grid%x0       = x_min - n_ghost*h
+      grid%x_node_1 = x_min - n_ghost*h
       grid%h        = h
       grid%nn       = n_cells + 1 + 2*n_ghost
       grid%basis    = basis
@@ -193,18 +193,18 @@ contains
          return
       end if
 
-      call particles_to_grid(particles%x, particles%m, particles%vel, grid%x0, grid%h, grid%nn, grid%basis, &
+      call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%nn, grid%basis, &
                              grid%mass, grid%mom)
 
-      call internal_force(particles%x, particles%vol, particles%sig, grid%x0, grid%h, grid%nn, grid%basis, grid%f)
-      call external_force(particles%x, particles%f_ext, grid%x0, grid%h, grid%nn, grid%basis, f_ext)
+      call internal_force(particles%x, particles%vol, particles%sig, grid%x_node_1, grid%h, grid%nn, grid%basis, grid%f)
+      call external_force(particles%x, particles%f_ext, grid%x_node_1, grid%h, grid%nn, grid%basis, f_ext)
       grid%f = grid%f + f_ext
 
       call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%mass, grid%mom, grid%f)
       call update_grid(grid%nn, grid%mass, grid%mom, grid%f, dt, grid%is_fixed, grid%min_mass, grid%acc, grid%vel)
       call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%acc, grid%vel)
 
-      call update_particle_velocity(particles%x, grid%x0, grid%h, grid%nn, grid%basis, grid%vel, &
+      call update_particle_velocity(particles%x, grid%x_node_1, grid%h, grid%nn, grid%basis, grid%vel, &
                                     grid%acc, dt, flip_fraction, particles%vel)
 
       select case (scheme)
@@ -213,7 +213,7 @@ contains
       case ("musl")
          ! update_grid with zero force gives momentum/mass, with fixed and empty nodes zeroed
          zero_f = 0.0_wp
-         call particles_to_grid(particles%x, particles%m, particles%vel, grid%x0, grid%h, grid%nn, grid%basis, &
+         call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%nn, grid%basis, &
                                 grid%mass, grid%mom)
          call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%mass, grid%mom, zero_f)
          call update_grid(grid%nn, grid%mass, grid%mom, zero_f, dt, grid%is_fixed, grid%min_mass, acc_unused, vel_strain)
@@ -221,10 +221,10 @@ contains
       end select
 
       ! Strain before move, so the gradients are at the old positions
-      call update_strain(particles%x, grid%x0, grid%h, grid%nn, grid%basis, vel_strain, dt, &
+      call update_strain(particles%x, grid%x_node_1, grid%h, grid%nn, grid%basis, vel_strain, dt, &
                          particles%deps, particles%eps, particles%vol)
 
-      call move_particles(grid%x0, grid%h, grid%nn, grid%basis, grid%vel, dt, particles%x)
+      call move_particles(grid%x_node_1, grid%h, grid%nn, grid%basis, grid%vel, dt, particles%x)
 
       problem = particle_error(MPM_OUTSIDE_GRID, "step_motion", "left the grid", is_outside(grid, particles))
       call report(problem, status)

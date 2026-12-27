@@ -204,7 +204,7 @@ contains
       character(100) :: label
       integer  :: j
 
-      nodes   = [(grid%x0 + (j - 1)*grid%h, j = grid%node_min, grid%node_max)]
+      nodes   = [(grid%x_node_1 + (j - 1)*grid%h, j = grid%node_min, grid%node_max)]
       middle  = 0.5_wp
       crossed = cell_of(x_history(:, k)) /= cell_of(x_history(:, k_old))
 

@@ -1,7 +1,7 @@
 ! Shape functions on a uniform 1D grid.
 !
-! Node j is at x_j = x0 + (j - 1)*h, for j = 1, ..., nn.
-! Ghost nodes are ordinary nodes here: a grid with ghosts starts at the outermost one, so x0 is outside the domain.
+! Node j is at x_j = x_node_1 + (j - 1)*h, for j = 1, ..., nn.
+! Ghost nodes are ordinary nodes here: a grid with ghosts starts at the outermost one, so x_node_1 is outside the domain.
 ! Cell i runs from node i to node i + 1, so there are nn - 1 cells.
 module mod_mpm_shape
    use mod_mpm_kinds, only: wp
@@ -13,11 +13,11 @@ module mod_mpm_shape
 
 contains
 
-   pure subroutine linear_shape_functions(xp, x0, h, nn, n_id, shp, dshp_by_dx)
+   pure subroutine linear_shape_functions(xp, x_node_1, h, nn, n_id, shp, dshp_by_dx)
       !! Linear shape functions and their gradients at one point.
       !! Assumes the point is inside the grid: check with is_inside first.
       real(wp), intent(in)  :: xp             !! position of the point
-      real(wp), intent(in)  :: x0             !! position of node 1
+      real(wp), intent(in)  :: x_node_1       !! position of node 1
       real(wp), intent(in)  :: h              !! node spacing
       integer,  intent(in)  :: nn             !! number of nodes
       integer,  intent(out) :: n_id           !! left node of the cell that owns the point
@@ -28,9 +28,9 @@ contains
       real(wp) :: xp_local   ! distance from node n_id to the point
 
       ! Find the cell. min puts a point on the last node in the last cell.
-      n_id = min(floor((xp - x0)/h) + 1, nn - 1)
+      n_id = min(floor((xp - x_node_1)/h) + 1, nn - 1)
 
-      x_left   = x0 + (n_id - 1)*h
+      x_left   = x_node_1 + (n_id - 1)*h
       xp_local = xp - x_left
 
       shp(2) = xp_local/h
@@ -40,11 +40,11 @@ contains
       dshp_by_dx = [-1.0_wp, 1.0_wp]/h
    end subroutine linear_shape_functions
 
-   pure subroutine quadratic_shape_functions(xp, x0, h, nn, n_id, shp, dshp_by_dx)
+   pure subroutine quadratic_shape_functions(xp, x_node_1, h, nn, n_id, shp, dshp_by_dx)
       !! Quadratic B-spline shape functions and their gradients at one point.
       !! Assumes the point is inside the grid. Within half a cell of a wall, one of the three nodes is a ghost.
       real(wp), intent(in)  :: xp             !! position of the point
-      real(wp), intent(in)  :: x0             !! position of node 1
+      real(wp), intent(in)  :: x_node_1       !! position of node 1
       real(wp), intent(in)  :: h              !! node spacing
       integer,  intent(in)  :: nn             !! number of nodes
       integer,  intent(out) :: n_id           !! first (left) of the three nodes the point feels
@@ -54,9 +54,10 @@ contains
       ! Local variables
       real(wp) :: x_middle, r
 
-      n_id = nint((xp - x0) / h ) ! This is the number of spaces and the node id of the furthest left node that influences the point
+      ! This is the number of spaces and the node id of the furthest left node that influences the point
+      n_id = nint((xp - x_node_1) / h )
 
-      x_middle = x0 + n_id * h ! Location of the middle node
+      x_middle = x_node_1 + n_id * h ! Location of the middle node
 
       r = (xp - x_middle) / h ! Scaled distance to middle node
 
@@ -70,11 +71,11 @@ contains
 
    end subroutine quadratic_shape_functions
 
-   pure subroutine shape_functions(xp, x0, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
+   pure subroutine shape_functions(xp, x_node_1, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
       !! Shape functions and gradients at one point, for the chosen basis.
       !! Only shp(1:n_shp) and dshp_by_dx(1:n_shp) are used. Entry a belongs to node n_id + a - 1.
       real(wp), intent(in)  :: xp                   !! position of the point
-      real(wp), intent(in)  :: x0                   !! position of node 1
+      real(wp), intent(in)  :: x_node_1             !! position of node 1
       real(wp), intent(in)  :: h                    !! node spacing
       integer,  intent(in)  :: nn                   !! number of nodes
       integer,  intent(in)  :: basis                !! BASIS_LINEAR or BASIS_QUADRATIC
@@ -90,10 +91,10 @@ contains
       select case (basis)
       case(BASIS_LINEAR)
          n_shp = 2
-         call linear_shape_functions(xp, x0, h, nn, n_id, shp(1:2), dshp_by_dx(1:2))
+         call linear_shape_functions(xp, x_node_1, h, nn, n_id, shp(1:2), dshp_by_dx(1:2))
       case(BASIS_QUADRATIC)
          n_shp = 3
-         call quadratic_shape_functions(xp, x0, h, nn, n_id, shp(1:3), dshp_by_dx(1:3))
+         call quadratic_shape_functions(xp, x_node_1, h, nn, n_id, shp(1:3), dshp_by_dx(1:3))
 
       case default
          ! create_grid checks the basis, so only a direct call can get here
@@ -155,9 +156,10 @@ contains
       end do
    end subroutine node_numbers
 
-   pure logical function is_inside(xp, x_min, x_max)
+   elemental logical function is_inside(xp, x_min, x_max)
       !! True if the point is in the domain, including exactly on either end. False for NaN.
       !! The cells between a wall and its ghost node are outside.
+      !! Checks one direction. In 2D and 3D, with arrays of 2 or 3: all(is_inside(x(:, p_i), x_min, x_max)).
       real(wp), intent(in) :: xp      !! position of the point
       real(wp), intent(in) :: x_min   !! left end of the domain
       real(wp), intent(in) :: x_max   !! right end of the domain

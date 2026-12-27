@@ -30,7 +30,7 @@ contains
          new_unittest("move, quadratic, one particle", test_move_quadratic)]
    end subroutine collect_particles
 
-   ! Strain. x0 = 0, dt = 0.1. S5.1: deps = 0.1*(-1*1 + 1*3) = 0.2
+   ! Strain. x_node_1 = 0, dt = 0.1. S5.1: deps = 0.1*(-1*1 + 1*3) = 0.2
 
    subroutine test_strain_s51(error)
       type(error_type), allocatable, intent(out) :: error
@@ -73,7 +73,7 @@ contains
       vol = vol_old
       call update_strain(xp, 0.0_wp, h, size(grid_vel), BASIS_LINEAR, grid_vel, 0.1_wp, deps, eps, vol)
 
-      write(error_unit, '(a, f5.2, a)') "       x0 = 0, h =", h, ", dt = 0.1"
+      write(error_unit, '(a, f5.2, a)') "       x_node_1 = 0, h =", h, ", dt = 0.1"
       do j = 1, size(grid_vel)
          write(error_unit, '(a, i0, a, f8.4)') "       node ", j, ": velocity", grid_vel(j)
       end do
@@ -91,7 +91,7 @@ contains
       call check(error, all(abs(vol - vol_exact) < tol), "wrong volume")
    end subroutine check_strain
 
-   ! Moving. x0 = 0, dt = 0.1
+   ! Moving. x_node_1 = 0, dt = 0.1
 
    subroutine test_move_s51(error)
       type(error_type), allocatable, intent(out) :: error
@@ -116,7 +116,7 @@ contains
       x = xp
       call move_particles(0.0_wp, h, size(grid_vel), BASIS_LINEAR, grid_vel, 0.1_wp, x)
 
-      write(error_unit, '(a, f5.2, a)') "       x0 = 0, h =", h, ", dt = 0.1"
+      write(error_unit, '(a, f5.2, a)') "       x_node_1 = 0, h =", h, ", dt = 0.1"
       do j = 1, size(grid_vel)
          write(error_unit, '(a, i0, a, f8.4)') "       node ", j, ": velocity", grid_vel(j)
       end do
@@ -158,7 +158,7 @@ contains
       call check(error, all(abs(sig - in_component_1(sig_exact, 7.0_wp)) < 100*tol), "wrong stress")
    end subroutine check_stress
 
-   ! Quadratic, by hand: xp = 2.25, x0 = 0, h = 1, dt = 0.1, nodal velocities 1, 2, 4, 8, 16. At nodes 2, 3 and 4 the
+   ! Quadratic, by hand: xp = 2.25, x_node_1 = 0, h = 1, dt = 0.1, nodal velocities 1, 2, 4, 8, 16. At nodes 2, 3 and 4 the
    ! gradients are -1/4, -1/2 and 3/4, so deps = 0.1*3.5; the velocity at the particle is 5.0625
 
    subroutine test_strain_quadratic(error)

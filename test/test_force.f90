@@ -46,7 +46,7 @@ contains
                        f_exact=[0.0_wp, -10.0_wp, 10.0_wp, 0.0_wp])
    end subroutine test_small_cells
 
-   ! Compare with hand calculations on a grid with x0 = 0
+   ! Compare with hand calculations on a grid with x_node_1 = 0
 
    subroutine check_force(error, xp, volp, sig, h, f_exact)
       type(error_type), allocatable, intent(out) :: error
@@ -75,17 +75,17 @@ contains
 
    subroutine test_sum_zero(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
+      real(wp), parameter :: x_node_1 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
       real(wp) :: xp(np), volp(np), sig(np), grid_f_int(nn)
 
       call random_number(xp)
       call random_number(volp)
       call random_number(sig)
-      xp = x0 + xp*h*(nn - 1)
+      xp = x_node_1 + xp*h*(nn - 1)
       sig = 2*sig - 1   ! tension and compression
 
-      call internal_force(xp, volp, in_component_1(sig, 99.0_wp), x0, h, nn, BASIS_LINEAR, grid_f_int)
+      call internal_force(xp, volp, in_component_1(sig, 99.0_wp), x_node_1, h, nn, BASIS_LINEAR, grid_f_int)
 
       write(error_unit, '(a, i0, a, i0, a)') "       ", np, " random particles, ", nn, " nodes"
       write(error_unit, '(a, f12.6)')  "       largest nodal force  ", maxval(abs(grid_f_int))
@@ -96,7 +96,7 @@ contains
       call check(error, abs(sum(grid_f_int)) < tol*sum(abs(volp*sig))/h, "internal forces do not sum to zero")
    end subroutine test_sum_zero
 
-   ! x0 = 0, h = 0.5, force 10 at 0.6: a fifth of the way from node 2 to node 3, so 8 and 2
+   ! x_node_1 = 0, h = 0.5, force 10 at 0.6: a fifth of the way from node 2 to node 3, so 8 and 2
 
    subroutine test_external_one(error)
       type(error_type), allocatable, intent(out) :: error
@@ -117,21 +117,21 @@ contains
 
    subroutine test_external_total(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
+      real(wp), parameter :: x_node_1 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
       real(wp) :: xp(np), fp(np), grid_f_ext(nn)
 
       call random_number(xp)
       call random_number(fp)
-      xp = x0 + xp*h*(nn - 1)
+      xp = x_node_1 + xp*h*(nn - 1)
 
-      call external_force(xp, fp, x0, h, nn, BASIS_LINEAR, grid_f_ext)
+      call external_force(xp, fp, x_node_1, h, nn, BASIS_LINEAR, grid_f_ext)
 
       write(error_unit, '(a, 2f12.6)') "       total force on the particles, on the nodes", sum(fp), sum(grid_f_ext)
       call check(error, abs(sum(grid_f_ext) - sum(fp)) < tol*sum(fp), "the total force changed")
    end subroutine test_external_total
 
-   ! The particle at xp = 2.25 worked out by hand, x0 = 0, h = 1: shape functions 1/32, 22/32 and 9/32 and
+   ! The particle at xp = 2.25 worked out by hand, x_node_1 = 0, h = 1: shape functions 1/32, 22/32 and 9/32 and
    ! gradients -1/4, -1/2 and 3/4 at nodes 2, 3 and 4
 
    subroutine test_internal_quadratic(error)

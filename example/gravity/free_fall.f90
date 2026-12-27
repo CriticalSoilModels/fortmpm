@@ -120,7 +120,7 @@ contains
       character(40) :: label
       integer  :: j
 
-      nodes   = [(grid%x0 + (j - 1)*grid%h, j = grid%node_min, grid%node_max)]
+      nodes   = [(grid%x_node_1 + (j - 1)*grid%h, j = grid%node_min, grid%node_max)]
       middle  = 0.3_wp                               ! left of centre, clear of the legend
       spacing = block_length/np                      ! each particle sits at the centre of a piece this long
       write(label, '(a, f4.2, a)') "Falling block, t = ", time(k), " s"

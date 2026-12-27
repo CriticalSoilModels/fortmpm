@@ -50,7 +50,7 @@ contains
                      mom_exact=[0.0_wp, 2.0_wp, 44.0_wp, 18.0_wp, 0.0_wp], basis=BASIS_QUADRATIC)
    end subroutine test_quadratic_particle
 
-   ! Compare with hand calculations on a grid with x0 = 0 and h = 1
+   ! Compare with hand calculations on a grid with x_node_1 = 0 and h = 1
 
    subroutine check_p2g(error, xp, mp, vp, mass_exact, mom_exact, basis)
       type(error_type), allocatable, intent(out) :: error
@@ -85,17 +85,17 @@ contains
 
    subroutine test_conservation(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
+      real(wp), parameter :: x_node_1 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
       real(wp) :: xp(np), mp(np), vp(np), grid_mass(nn), grid_mom(nn)
 
       call random_number(xp)
       call random_number(mp)
       call random_number(vp)
-      xp = x0 + xp*h*(nn - 1)
+      xp = x_node_1 + xp*h*(nn - 1)
       vp = 2*vp - 1   ! both directions
 
-      call particles_to_grid(xp, mp, vp, x0, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x_node_1, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
 
       write(error_unit, '(a, i0, a, i0, a)') "       ", np, " random particles, ", nn, " nodes"
       write(error_unit, '(a)')           "                    particles        grid"

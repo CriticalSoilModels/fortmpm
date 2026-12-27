@@ -18,7 +18,7 @@ program vibrating_bar
 
    ! Grid: one extra cell past the free end, so the bar can stretch without leaving the grid
    integer,  parameter :: n_cells_bar = 10, ppc = 2  ! cells in the bar, particles per cell
-   real(wp), parameter :: x0 = 0.0_wp, h = bar_length/n_cells_bar
+   real(wp), parameter :: x_node_1 = 0.0_wp, h = bar_length/n_cells_bar
    integer,  parameter :: nn = n_cells_bar + 2, np = n_cells_bar*ppc
 
    ! Time
@@ -82,34 +82,34 @@ program vibrating_bar
 
    do step = 1, n_steps
 
-      call particles_to_grid(xp, mp, vp, x0, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x_node_1, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
 
       ! Writing internal force to grid_f since there is no external forcing
-      call internal_force(xp, volp, sig, x0, h, nn, BASIS_LINEAR, grid_f)
+      call internal_force(xp, volp, sig, x_node_1, h, nn, BASIS_LINEAR, grid_f)
 
       call update_grid(nn, grid_mass, grid_mom, grid_f, dt, is_fixed, min_mass, grid_acc, grid_vel)
 
-      call update_particle_velocity(xp, x0, h, nn, BASIS_LINEAR, grid_vel, grid_acc, dt, flip_fraction, vp)
+      call update_particle_velocity(xp, x_node_1, h, nn, BASIS_LINEAR, grid_vel, grid_acc, dt, flip_fraction, vp)
 
       select case (scheme)
       case ("usl")
          grid_vel_strain = grid_vel
       case ("musl")
          ! Second P2G. update_grid with zero force gives momentum/mass, with fixed and empty nodes zeroed.
-         call particles_to_grid(xp, mp, vp, x0, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
+         call particles_to_grid(xp, mp, vp, x_node_1, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
          call update_grid(nn, grid_mass, grid_mom, zero_f, dt, is_fixed, min_mass, grid_acc_unused, grid_vel_strain)
       case default
          error stop "scheme must be usl or musl"
       end select
 
-      call update_strain(xp, x0, h, nn, BASIS_LINEAR, grid_vel_strain, dt, deps, eps, volp)
+      call update_strain(xp, x_node_1, h, nn, BASIS_LINEAR, grid_vel_strain, dt, deps, eps, volp)
 
       call update_stress_elastic(deps, young, sig)
 
-      call move_particles(x0, h, nn, BASIS_LINEAR, grid_vel, dt, xp)
+      call move_particles(x_node_1, h, nn, BASIS_LINEAR, grid_vel, dt, xp)
 
       do p_i = 1, np
-         if (.not. is_inside(xp(p_i), x0, x0 + (nn - 1)*h)) error stop "a particle left the grid"
+         if (.not. is_inside(xp(p_i), x_node_1, x_node_1 + (nn - 1)*h)) error stop "a particle left the grid"
       end do
 
       call record(step)

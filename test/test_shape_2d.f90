@@ -2,7 +2,8 @@
 module test_shape_2d
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, shape_functions, combine_shape_functions, node_numbers, BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP
+   use fortmpm, only: wp, shape_functions, combine_shape_functions, node_numbers, is_inside, &
+                      BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP
    implicit none
    private
    public :: collect_shape_2d
@@ -15,14 +16,15 @@ contains
    subroutine collect_shape_2d(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(6))
+      allocate(testsuite(7))
       testsuite = [ &
          new_unittest("2D, linear, the particle of S10.1", test_table), &
          new_unittest("2D, weights add up to 1, gradients to 0", test_sums), &
          new_unittest("2D, gradients against finite differences", test_gradients), &
          new_unittest("2D, node numbers (S10.4)", test_node_numbers), &
          new_unittest("2D, node numbers belong to the weights", test_node_positions), &
-         new_unittest("2D, a ghost node has its own number", test_ghost_number)]
+         new_unittest("2D, a ghost node has its own number", test_ghost_number), &
+         new_unittest("2D and 3D, inside or outside the domain", test_inside)]
    end subroutine collect_shape_2d
 
    subroutine test_table(error)
@@ -54,7 +56,8 @@ contains
 
       do b = 1, size(bases)
          call shape_2d([1.13_wp, 0.82_wp], 0.5_wp, bases(b), n, shp, dshp)
-         write(error_unit, '(a, i0, a, 3f9.4)') "       ", n**2, " nodes, sums of shp, d/dx, d/dy: ", sum(shp), sum(dshp(1, :)), sum(dshp(2, :))
+         write(error_unit, '(a, i0, a, 3f9.4)') "       ", n**2, " nodes, sums of shp, d/dx, d/dy: ", &
+            sum(shp), sum(dshp(1, :)), sum(dshp(2, :))
          call check(error, abs(sum(shp) - 1.0_wp) < tol, "the weights must add up to 1")
          if (allocated(error)) return
          call check(error, all(abs(sum(dshp, dim=2)) < tol), "the gradients must add up to 0")
@@ -141,6 +144,24 @@ contains
       write(error_unit, '(a, 9i4, a, 9i4)') "       got ", node(1:9), "  expected ", expected
       call check(error, all(node(1:9) == expected), "wrong node numbers next to the wall")
    end subroutine test_ghost_number
+
+   subroutine test_inside(error)
+      !! Domain of 4 x 3 from (0, 0), then 4 x 3 x 2. Outside in one direction is outside.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: x_min(3) = [0.0_wp, 0.0_wp, 0.0_wp], x_max(3) = [4.0_wp, 3.0_wp, 2.0_wp]
+
+      call check(error, all(is_inside([1.0_wp, 2.0_wp], x_min(1:2), x_max(1:2))), "2D, in the middle is inside")
+      if (allocated(error)) return
+      call check(error, all(is_inside([4.0_wp, 3.0_wp], x_min(1:2), x_max(1:2))), "2D, on the corner is inside")
+      if (allocated(error)) return
+      call check(error, .not. all(is_inside([3.5_wp, 3.5_wp], x_min(1:2), x_max(1:2))), "2D, too far in y only is outside")
+      if (allocated(error)) return
+      call check(error, .not. all(is_inside([-0.5_wp, 1.0_wp], x_min(1:2), x_max(1:2))), "2D, too far in x only is outside")
+      if (allocated(error)) return
+      call check(error, all(is_inside([1.0_wp, 2.0_wp, 1.5_wp], x_min, x_max)), "3D, in the middle is inside")
+      if (allocated(error)) return
+      call check(error, .not. all(is_inside([1.0_wp, 2.0_wp, 2.5_wp], x_min, x_max)), "3D, too far in z only is outside")
+   end subroutine test_inside
 
    subroutine shape_2d(point, h, basis, n, shp, dshp)
       !! The way the solver will use it: the 1D functions once per direction, then combine. Grid from (0, 0), 5 x 5 nodes.

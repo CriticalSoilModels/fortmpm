@@ -35,7 +35,7 @@ contains
    end subroutine test_quarter
 
    subroutine check_row(error, xp, i_exact, shp_exact, dshp_exact)
-      !! x0 = 0, h = 1, 6 nodes
+      !! x_node_1 = 0, h = 1, 6 nodes
       type(error_type), allocatable, intent(out) :: error
       real(wp), intent(in) :: xp, shp_exact(3), dshp_exact(3)
       integer,  intent(in) :: i_exact
@@ -44,7 +44,7 @@ contains
 
       call quadratic_shape_functions(xp, 0.0_wp, 1.0_wp, 6, i, shp, dshp_by_dx)
 
-      write(error_unit, '(a, f8.4, a)') "       inputs: xp =", xp, ", x0 = 0, h = 1, nn = 6"
+      write(error_unit, '(a, f8.4, a)') "       inputs: xp =", xp, ", x_node_1 = 0, h = 1, nn = 6"
       write(error_unit, '(a, i10)')     "         i           got     ", i
       write(error_unit, '(a, i10)')     "                     expected", i_exact
       write(error_unit, '(a, 3f10.5)')  "         shp         got     ", shp
@@ -62,16 +62,16 @@ contains
    subroutine test_identities(error)
       !! A grid that does not start at 0 and does not have h = 1.
       type(error_type), allocatable, intent(out) :: error
-      real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
+      real(wp), parameter :: x_node_1 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, n_points = 1000
       real(wp) :: r, xp, x(3), shp(3), dshp_by_dx(3)
       integer  :: i, k
 
       do k = 1, n_points
          call random_number(r)
-         xp = x0 + h*(1 + r*(nn - 3))   ! between node 2 and node nn - 1
-         call quadratic_shape_functions(xp, x0, h, nn, i, shp, dshp_by_dx)
-         x = x0 + h*[i - 1, i, i + 1]   ! positions of the three nodes
+         xp = x_node_1 + h*(1 + r*(nn - 3))   ! between node 2 and node nn - 1
+         call quadratic_shape_functions(xp, x_node_1, h, nn, i, shp, dshp_by_dx)
+         x = x_node_1 + h*[i - 1, i, i + 1]   ! positions of the three nodes
 
          call check(error, i >= 1 .and. i <= nn - 2, "first node i is out of range")
          if (allocated(error)) return

@@ -85,23 +85,23 @@ contains
 
    ! Properties, with random particles on a grid that does not start at 0 and does not have h = 1
 
-   subroutine random_particles(xp, x0, h, nn)
+   subroutine random_particles(xp, x_node_1, h, nn)
       real(wp), intent(out) :: xp(:)
-      real(wp), intent(in)  :: x0, h
+      real(wp), intent(in)  :: x_node_1, h
       integer,  intent(in)  :: nn
       call random_number(xp)
-      xp = x0 + xp*h*(nn - 1)
+      xp = x_node_1 + xp*h*(nn - 1)
    end subroutine random_particles
 
    subroutine test_pic_uniform(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
+      real(wp), parameter :: x_node_1 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
       real(wp) :: xp(np), vp(np), grid_vel(nn)
 
-      call random_particles(xp, x0, h, nn)
+      call random_particles(xp, x_node_1, h, nn)
       grid_vel = 2.5_wp
-      call pic_velocity(xp, x0, h, nn, BASIS_LINEAR, grid_vel, vp)
+      call pic_velocity(xp, x_node_1, h, nn, BASIS_LINEAR, grid_vel, vp)
 
       write(error_unit, '(a)')        "       200 random particles, every node at velocity 2.5"
       write(error_unit, '(a, 2f10.6)') "       smallest and largest particle velocity", minval(vp), maxval(vp)
@@ -110,15 +110,15 @@ contains
 
    subroutine test_flip_no_acc(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
+      real(wp), parameter :: x_node_1 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
       real(wp) :: xp(np), vp(np), vp_old(np), grid_acc(nn)
 
-      call random_particles(xp, x0, h, nn)
+      call random_particles(xp, x_node_1, h, nn)
       call random_number(vp)
       vp_old = vp
       grid_acc = 0.0_wp
-      call flip_velocity(xp, x0, h, nn, BASIS_LINEAR, grid_acc, 0.1_wp, vp)
+      call flip_velocity(xp, x_node_1, h, nn, BASIS_LINEAR, grid_acc, 0.1_wp, vp)
 
       write(error_unit, '(a)')         "       200 random particles and velocities, every node with zero acceleration"
       write(error_unit, '(a, es10.2)') "       largest change in particle velocity", maxval(abs(vp - vp_old))
@@ -127,18 +127,18 @@ contains
 
    subroutine test_pic_momentum(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp
+      real(wp), parameter :: x_node_1 = -1.3_wp, h = 0.37_wp
       integer,  parameter :: nn = 12, np = 200
       real(wp) :: xp(np), mp(np), vp(np)
       real(wp) :: grid_mass(nn), grid_mom(nn), grid_vel(nn)
 
-      call random_particles(xp, x0, h, nn)
+      call random_particles(xp, x_node_1, h, nn)
       call random_number(mp)
       vp = 0.0_wp
-      call particles_to_grid(xp, mp, vp, x0, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x_node_1, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
       call random_number(grid_vel)
       grid_vel = 2*grid_vel - 1
-      call pic_velocity(xp, x0, h, nn, BASIS_LINEAR, grid_vel, vp)
+      call pic_velocity(xp, x_node_1, h, nn, BASIS_LINEAR, grid_vel, vp)
 
       write(error_unit, '(a)')         "       200 random particles, random grid velocities"
       write(error_unit, '(a, f12.6)')  "       grid momentum, sum m_i v_i      ", sum(grid_mass*grid_vel)
@@ -148,19 +148,19 @@ contains
 
    subroutine test_flip_momentum(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp), parameter :: x0 = -1.3_wp, h = 0.37_wp, dt = 0.1_wp
+      real(wp), parameter :: x_node_1 = -1.3_wp, h = 0.37_wp, dt = 0.1_wp
       integer,  parameter :: nn = 12, np = 200
       real(wp) :: xp(np), mp(np), vp(np), vp_old(np)
       real(wp) :: grid_mass(nn), grid_mom(nn), grid_acc(nn)
 
-      call random_particles(xp, x0, h, nn)
+      call random_particles(xp, x_node_1, h, nn)
       call random_number(mp)
       call random_number(vp)
       vp_old = vp
-      call particles_to_grid(xp, mp, vp, x0, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
+      call particles_to_grid(xp, mp, vp, x_node_1, h, nn, BASIS_LINEAR, grid_mass, grid_mom)
       call random_number(grid_acc)
       grid_acc = 2*grid_acc - 1
-      call flip_velocity(xp, x0, h, nn, BASIS_LINEAR, grid_acc, dt, vp)
+      call flip_velocity(xp, x_node_1, h, nn, BASIS_LINEAR, grid_acc, dt, vp)
 
       write(error_unit, '(a)')        "       200 random particles, random grid accelerations, dt = 0.1"
       write(error_unit, '(a, f12.6)') "       change in particle momentum     ", sum(mp*(vp - vp_old))
@@ -224,7 +224,7 @@ contains
       call check(error, all(abs(v_flip - v_old) < tol), "FLIP changed the velocities without a force")
    end subroutine test_energy
 
-   ! Quadratic, by hand: xp = 2.25, x0 = 0, h = 1, nodal values 1, 2, 4, 8, 16. Shape functions 1/32, 22/32 and
+   ! Quadratic, by hand: xp = 2.25, x_node_1 = 0, h = 1, nodal values 1, 2, 4, 8, 16. Shape functions 1/32, 22/32 and
    ! 9/32 at nodes 2, 3 and 4, so the value at the particle is (2 + 88 + 72)/32 = 5.0625
 
    subroutine test_pic_quadratic(error)

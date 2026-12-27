@@ -9,13 +9,13 @@ module mod_mpm_transfer
 
 contains
 
-   pure subroutine particles_to_grid(xp, mp, vp, x0, h, nn, basis, grid_mass, grid_mom)
+   pure subroutine particles_to_grid(xp, mp, vp, x_node_1, h, nn, basis, grid_mass, grid_mom)
       !! Map the particle mass and momentum to the grid (P2G).
       !! Assumes every particle is inside the grid: check with is_inside first.
       real(wp), intent(in)  :: xp(:)          !! particle positions
       real(wp), intent(in)  :: mp(:)          !! particle masses
       real(wp), intent(in)  :: vp(:)          !! particle velocities
-      real(wp), intent(in)  :: x0             !! position of node 1
+      real(wp), intent(in)  :: x_node_1       !! position of node 1
       real(wp), intent(in)  :: h              !! node spacing
       integer,  intent(in)  :: nn             !! number of nodes, ghosts included
       integer,  intent(in)  :: basis          !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
@@ -32,7 +32,7 @@ contains
 
       do p_i = 1, size(mp)
       
-         call shape_functions(xp(p_i), x0, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
+         call shape_functions(xp(p_i), x_node_1, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
 
          n_id_right = n_id + n_shp - 1
          
