@@ -40,7 +40,8 @@ All of these are applied in the code (2026-12-25).
   [`n_shp`], [Number of nodes a particle feels: 2 linear, 3 quadratic],
   [`MAX_SHP`], [Largest `n_shp` of any basis; size of the local arrays],
   [`nn`, `np`], [Number of nodes, ghosts included; number of particles],
-  [`n_cells`], [Number of cells in the domain],
+  [`n_x`, `n_y`], [In 2D: nodes in a row and in a column, ghosts included. `nn` is `n_x*n_y`],
+  [`n_cells`], [Number of cells in the domain; one per direction in 2D],
   [`node_min`, `node_max`], [Nodes at the ends of the domain, in the grid type],
   [`ghost`, `wall`, `mirror`], [Lists in the grid type: `ghost(k)` is behind `wall(k)` and mirrors `mirror(k)`],
 )

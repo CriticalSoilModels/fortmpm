@@ -1239,3 +1239,9 @@ $ M_(i j) = sum_p m_p N_i (x_p) N_j (x_p) quad "(consistent)", quad quad m_i = s
 #confusion (user) Why does `create_grid` take `x_min`? Is `x0` not the origin, so the start of the domain?
 - `x_min` is the start of the domain, the wall. `x0` is the position of node 1. They were the same until the ghosts were numbered from 1; for quadratic `x0` is now `x_min - h`.
 - #decided (user, done) `x0` is renamed to `x_node_1` in all the code, since `x0` reads as the origin. Older entries keep `x0`.
+
+=== S10.6 Particle to grid in 2D
+
+Set up (2026-12-26, by Claude): `grid_2d_t` and its `create_grid` in `mpm_model_2d.f90`, with tests.
+
+*Task* (open). Fill in the particle loop of `particles_to_grid_2d` in `mpm_transfer.f90`: the 1D shape functions once per direction, combine them, get the node numbers, then add the particle's share to each node. The tests are in `test_transfer_2d.f90`: the particle of S10.4 by hand, conservation, the centre of mass, and the sum of each column against the 1D version.

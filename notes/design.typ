@@ -190,7 +190,9 @@ recommendation and becomes decided once it is agreed or implemented.
 - #decided (2026-12-26, user) *Ghosts are ordinary nodes, numbered from 1, by the same rule in 1D and 2D.* `x_node_1` (then called `x0`) is the outermost node, `nn` counts every node, and grid arrays run from 1 to `nn`. The grid type holds the domain (`x_min`, `x_max`, `node_min`, `node_max`) and lists of ghost, wall and mirror nodes. Done in 1D.
   - Why: with the ghosts outside 1 to `nn`, every new routine has to remember them, and in 2D column 0 of a row gets the number of the last node of the row below.
   - Models fix the wall with `grid%is_fixed(grid%node_min) = .true.`, not node 1.
-  - Only as many ghosts as the basis needs: none for linear, one for quadratic. `create_grid` decides.
+  - Only as many ghosts as the basis needs: none for linear, one for quadratic. `ghost_layers` in `mpm_shape.f90` decides, for 1D and 2D.
+- #proposed (2026-12-26, in the code) *One name for 1D and 2D* where the job is the same: `create_grid` and `particles_to_grid` are generic, and the compiler picks the version from the arguments. `grid_2d_t` has square cells, one `h`.
+  - #todo Wall conditions in 2D. `grid_2d_t` has no `is_fixed` and no ghost, wall and mirror lists yet: whether a wall fixes every component or only the normal one (_roller_) has to be settled first.
 - #superseded (2026-12-26) (2026-12-25, user) *Ghost nodes on every side of every grid*, for any basis. In 2D and 3D we cannot control where the particles go. One layer is enough for linear, quadratic and cubic.
   - #proposed Every side has a boundary type: _fixed_ (every velocity component mirrored with opposite sign), _roller_ (only the normal component; the tangential one is mirrored with the same sign) or
     _open_ (no condition; particles that leave are switched off). In 1D fixed and roller are the same.
