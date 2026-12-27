@@ -1289,3 +1289,18 @@ Set up (2026-12-26, by Claude): `grid_2d_t` and its `create_grid` in `mpm_model_
 - *Ghosts of a roller.* The normal component is opposite to the mirror node's, as in 1D. The component along the wall is the _same_, so the soil slides. Mass always adds up.
 - *Corners* need no special case: the left and right ghosts are done first, for every row, ghost rows included, then the bottom and top ones. A corner ghost goes through both.
 - #insight A frictionless wall is a plane of symmetry. The main test uses this: soil in a quarter of the domain with two rollers against the full problem with the soil mirrored and no walls. Every shared node, ghosts included, must have the same velocity. In a mirror the shear stress changes sign, the normal stresses do not.
+
+=== S10.9 Grid to particles in 2D (2026-12-27)
+
+*Task.* The strain increments $Delta epsilon_(22)$ and $Delta epsilon_(12)$ in 2D, and the volume update.
+
+*Answer given, correct* (user): $Delta epsilon_(i j) = 1/2 (v_(i,j) + v_(j,i))$ (times $Delta t$), with the shear doubled, so without the $1/2$: "engineering strain is the work conjugate of the stress assumption we're using". The volume update was not answered.
+
+*Review.*
+- $Delta epsilon_(22) = Delta t sum_i partial N_i \/ partial y v_y$ and $Delta gamma_(12) = Delta t sum_i (partial N_i \/ partial y v_x + partial N_i \/ partial x v_y)$. Components 33, 13 and 23 are zero (plane strain).
+- Volume: $V (1 + Delta epsilon_(11) + Delta epsilon_(22))$. Shear does not change it.
+- #decided (user) *Engineering shear strain*, $gamma_(12) = 2 epsilon_(12)$. All the models in critical-soil-models expect it.
+- Why it is the conjugate: the work is $sigma_(i j) Delta epsilon_(i j)$ over all nine components, and the shear appears twice, as 12 and 21. With six stored components the 2 goes into the strain.
+- #insight A test of exactly this: for any node velocities, $Delta t sum_i bold(f)_i dot bold(v)_i = -sum_p V_p sigma_p dot Delta epsilon_p$. It holds to rounding, and fails with half the shear. It ties the internal force and the strain together, whatever the velocities.
+- In the code (typed by Claude): 2D versions of all five routines in `mpm_g2p.f90`, under the same names. 109 tests pass with both compilers.
+- #todo *Large rotation.* A small rotation gives no strain, but the stress must turn with the soil, and nothing does that yet. It needs an objective stress rate, such as Jaumann's, before any problem in which the soil rotates much.

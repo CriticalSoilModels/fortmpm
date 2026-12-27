@@ -12,6 +12,7 @@ program check
    use test_grid, only: collect_grid
    use test_grid_2d, only: collect_grid_2d
    use test_g2p, only: collect_g2p
+   use test_g2p_2d, only: collect_g2p_2d
    use test_particles, only: collect_particles
    use test_model_1d, only: collect_model_1d
    use test_model_2d, only: collect_model_2d
@@ -22,7 +23,7 @@ program check
    integer :: stat, is
 
    stat = 0
-   allocate(suites(15))
+   allocate(suites(16))
    suites(1) = new_testsuite("shape", collect_shape)
    suites(2) = new_testsuite("transfer", collect_transfer)
    suites(3) = new_testsuite("force", collect_force)
@@ -38,6 +39,7 @@ program check
    suites(13) = new_testsuite("transfer_2d", collect_transfer_2d)
    suites(14) = new_testsuite("force_2d", collect_force_2d)
    suites(15) = new_testsuite("grid_2d", collect_grid_2d)
+   suites(16) = new_testsuite("g2p_2d", collect_g2p_2d)
 
    do is = 1, size(suites)
       write(error_unit, '("# Testing: ", a)') suites(is)%name
