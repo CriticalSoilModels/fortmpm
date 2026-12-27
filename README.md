@@ -60,7 +60,7 @@ The examples are grouped by what they test. The names are enough to run them, wi
 | Folder in `example/` | Tests | Programs |
 |---|---|---|
 | `elastic_bar/` | time stepping, energy, particles crossing cells | `vibrating_bar`, `vibrating_bar_wrapped`, `large_bar`; in 2D `cantilever` |
-| `contact/` | bodies that touch, through the grid they share | in 2D `two_disks` |
+| `contact/` | bodies that touch, through the grid they share | in 2D `two_disks`, `bouncy_castle` |
 | `gravity/` | external force | `free_fall`, `soil_column`; in 2D `thrown_block`, `soil_strip` |
 | `soil_models/` | soil models from critical-soil-models in a moving column | `soil_column_mc`; in 2D `soil_collapse` |
 

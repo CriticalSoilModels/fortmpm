@@ -4,7 +4,7 @@ module mod_mpm_analysis
    use mod_mpm_kinds, only: wp
    implicit none
    private
-   public :: kinetic_energy, centre_of_mass
+   public :: kinetic_energy, elastic_energy, centre_of_mass
    public :: frames_2d_t, create_frames, record_frame
    public :: make_folder, write_csv
 
@@ -47,6 +47,21 @@ contains
 
       energy = 0.5_wp * sum(m * (vel(1, :)**2 + vel(2, :)**2))
    end function kinetic_energy_2d
+
+   pure function elastic_energy(sig, vol, young, poisson) result(energy)
+      !! Energy stored in linear elastic particles, from their stress. Not for soil that yields.
+      real(wp), intent(in) :: sig(:,:)         !! stresses (6, np)
+      real(wp), intent(in) :: vol(:)           !! volumes (np)
+      real(wp), intent(in) :: young, poisson   !! Young's modulus and Poisson's ratio
+      real(wp) :: energy
+      integer  :: p_i
+
+      energy = 0.0_wp
+      do p_i = 1, size(vol)
+         energy = energy + vol(p_i)*((1 + poisson)*(sum(sig(1:3, p_i)**2) + 2*sum(sig(4:6, p_i)**2)) &
+                                     - poisson*sum(sig(1:3, p_i))**2)/(2*young)
+      end do
+   end function elastic_energy
 
    pure function centre_of_mass_1d(m, x) result(centre)
       real(wp), intent(in) :: m(:)   !! particle masses

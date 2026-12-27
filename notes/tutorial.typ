@@ -1449,3 +1449,25 @@ The four 2D examples now write a GIF as well. In `soil_strip` the movement is dr
 - #question (open) On the coarse grid the total energy drops by about 9 % while they touch and comes back afterwards; on the finest it ends 0.7 % too high. Not explained.
 
 *Exact solutions:* none that is simple for two disks. For two *spheres*, Hertz's theory (slow, elastic, small contact). For two equal *bars* that meet end to end, the wave equation: they touch for $2 L \/ c$ with stress $rho c v$, where each has speed $v$, and separate with their speeds swapped. #proposed The bars as a 1D test of contact, and Hertz once axisymmetry works.
+
+=== S10.18 Bouncy castle, films in the browser, and balls that break up (2026-12-27)
+
+- *Requests (user):* fixed walls and a longer run for the two disks; ten balls in a larger box for 15 s; the energy graph next to the particles; a film that can be zoomed.
+- `film_particles` writes one web page: double click it to play. A first version was an animated SVG, which image viewers show as an empty box because they do not run its script. fplotlib itself can only animate GIF and PNG. GIFs stay for the short examples.
+- New: `elastic_energy`. The two disks now run for 24 s between fixed walls. In S10.17 the walls were open; the first bounce is the same.
+- *First version of the ten balls:* $E = 800$ kPa with gravity. They came apart like a gas.
+- #confusion Claude blamed gravity. The user did not believe it, rightly. One ball, 0.3 m radius:
+
+#table(columns: 4,
+  [*Test*], [*E (kPa)*], [*Impact (m/s)*], [*Furthest particle, third bounce*],
+  [free fall, before contact], [800], [none], [0.99 radii, no strain],
+  [dropped, gravity], [800], [7.4], [3.8 radii],
+  [thrown, no gravity], [800], [7.4], [9.8 radii],
+  [dropped, gravity], [80 000], [7.4], [1.00 radii],
+)
+
+- #insight What counts is the impact speed over the wave speed, $v \/ c$: 0.22 for the soft ball, 0.02 for the stiff one. A grid twice as fine did not help. Suspected, not tested apart: the linear elastic model does not stiffen when squeezed, and FLIP keeps the noise of each impact.
+- A PIC/FLIP mix is no way out: PIC acts every step, and there are tens of thousands. With 0.01 % PIC, 39 % of the energy was left after 15 s ($E = 800$ kPa, no gravity).
+- *Now:* $E = 2500$ kPa, no gravity. After 15 s 99 % of the energy is left and the furthest particle is at 1.29 radii, but the balls have slowed from 1.9 to 0.15 m/s. #insight A constant total energy does not show that a run is right: the motion went into vibration and noise.
+- #proposed *APIC next*, before axisymmetry: each particle also carries how the velocity varies around it. Test: the soft ball at 7.4 m/s, and the speed the ten balls keep. If balls are still crushed: a neo-Hookean model.
+- #question (open) If all particles of a ball have the same velocity, what is $B$ in APIC?

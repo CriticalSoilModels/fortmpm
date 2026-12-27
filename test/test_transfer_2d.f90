@@ -31,6 +31,7 @@ contains
       real(wp), parameter :: share(4) = [3.0_wp, 1.0_wp, 3.0_wp, 1.0_wp]
       type(grid_2d_t) :: grid
       real(wp) :: xp(2, 1), vp(2, 1), mass_exact(20)
+      real(wp) :: mass(4), mom(2, 4)      ! of the touched nodes, to print
 
       xp(:, 1) = [2.25_wp, 1.5_wp]
       vp(:, 1) = [2.0_wp, -1.0_wp]
@@ -42,10 +43,13 @@ contains
       grid%mom  = 99.0_wp
       call p2g(grid, xp, [8.0_wp], vp)
 
+      ! Copied first: with its checks on, ifx warns about temporary arrays, and a warning in the middle of a write crashed
+      mass = grid%mass(touched)
+      mom  = grid%mom(:, touched)
       write(error_unit, '(a, 4i9)')              "       node                    ", touched
-      write(error_unit, '(a, 4f9.4, a, 4f9.4)') "       mass:       got         ", grid%mass(touched), "  expected ", share
-      write(error_unit, '(a, 4f9.4, a, 4f9.4)') "       x momentum: got         ", grid%mom(1, touched), "  expected ", 2*share
-      write(error_unit, '(a, 4f9.4, a, 4f9.4)') "       y momentum: got         ", grid%mom(2, touched), "  expected ", -share
+      write(error_unit, '(a, 4f9.4, a, 4f9.4)') "       mass:       got         ", mass, "  expected ", share
+      write(error_unit, '(a, 4f9.4, a, 4f9.4)') "       x momentum: got         ", mom(1, :), "  expected ", 2*share
+      write(error_unit, '(a, 4f9.4, a, 4f9.4)') "       y momentum: got         ", mom(2, :), "  expected ", -share
 
       call check(error, all(abs(grid%mass - mass_exact) < tol), "wrong nodal mass")
       if (allocated(error)) return

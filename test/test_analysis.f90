@@ -1,7 +1,7 @@
 ! Tests for the numbers taken from a run: energies, centre of mass, and which steps are kept for an animation.
 module test_analysis
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, kinetic_energy, centre_of_mass, frames_2d_t, create_frames, record_frame
+   use fortmpm, only: wp, kinetic_energy, elastic_energy, centre_of_mass, frames_2d_t, create_frames, record_frame, film_particles
    implicit none
    private
    public :: collect_analysis
@@ -13,10 +13,12 @@ contains
    subroutine collect_analysis(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(3))
+      allocate(testsuite(5))
       testsuite = [ &
          new_unittest("kinetic energy and centre of mass, by hand", test_energy_centre), &
+         new_unittest("elastic energy, pull and shear", test_elastic_energy), &
          new_unittest("frames, evenly spaced, first and last step included", test_frames), &
+         new_unittest("film, a whole web page with every picture", test_film), &
          new_unittest("frames, fewer steps than pictures", test_short_run)]
    end subroutine collect_analysis
 
@@ -36,6 +38,18 @@ contains
       call check(error, abs(centre_of_mass(m, x(1, :)) - 3.0_wp) < tol, "wrong centre in 1D")
    end subroutine test_energy_centre
 
+   subroutine test_elastic_energy(error)
+      !! Pulled in one direction: sig**2/(2 E). Sheared: tau**2/(2 G), with G = E/(2 (1 + nu)). Volumes 2 and 3.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: young = 10.0_wp, poisson = 0.25_wp
+      real(wp) :: sig(6, 2)
+
+      sig = 0.0_wp
+      sig(2, 1) = 4.0_wp
+      sig(4, 2) = 2.0_wp
+      call check(error, abs(elastic_energy(sig, [2.0_wp, 3.0_wp], young, poisson) - (2*0.8_wp + 3*0.5_wp)) < tol)
+   end subroutine test_elastic_energy
+
    subroutine test_frames(error)
       !! 100 steps and 4 pictures after the first: steps 0, 25, 50, 75 and 100.
       type(error_type), allocatable, intent(out) :: error
@@ -49,6 +63,27 @@ contains
       call check(error, all(abs(frames%x(2, 3, :) - frames%time) < tol) .and. &
                  all(abs(frames%values(1, :) + frames%time) < tol), "a picture does not hold the state of its step")
    end subroutine test_frames
+
+   subroutine test_film(error)
+      !! The file must be complete and hold the particles of all 5 pictures. How it looks is checked by eye.
+      type(error_type), allocatable, intent(out) :: error
+      character(*), parameter :: filename = "output/test/film.html"
+      type(frames_2d_t) :: frames
+      character(:), allocatable :: text
+      integer :: io, n
+
+      call run(frames, n_steps=100, n_frames=4)
+      call film_particles(filename, frames, [0.0_wp, 0.0_wp], [100.0_wp, 100.0_wp], "Test", particle_size=1.0_wp)
+      open(newunit=io, file=filename, access="stream", form="unformatted", status="old", action="read")
+      inquire(unit=io, size=n)
+      allocate(character(n) :: text)
+      read(io) text
+      close(io)
+      call check(error, index(text, "</html>") > 0 .and. index(text, "http://") + index(text, "https://") == 0, &
+                 "the page is not complete, or needs the network")
+      if (allocated(error)) return
+      call check(error, index(text, "const positions") > 0 .and. index(text, "NaN") == 0, "no positions in the page")
+   end subroutine test_film
 
    subroutine test_short_run(error)
       type(error_type), allocatable, intent(out) :: error

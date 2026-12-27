@@ -15,9 +15,11 @@ module fortmpm
    use mod_mpm_model_2d, only: grid_2d_t, particles_2d_t, create_grid, set_wall, create_particles, disk_points, &
                                step_motion
    use mod_mpm_material, only: material_t, create_material, assign_particles, update_stress
-   use mod_mpm_analysis, only: kinetic_energy, centre_of_mass, frames_2d_t, create_frames, record_frame, make_folder, write_csv
+   use mod_mpm_analysis, only: kinetic_energy, elastic_energy, centre_of_mass, frames_2d_t, create_frames, record_frame, &
+                               make_folder, write_csv
    use mod_mpm_print, only: print_heading, print_result, print_columns, print_row
    use mod_mpm_plot, only: plot_history, plot_energy, draw_particles, animate_particles
+   use mod_mpm_film, only: film_particles
    implicit none
    private
    public :: wp
@@ -33,7 +35,7 @@ module fortmpm
    public :: grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion
    public :: grid_2d_t, particles_2d_t, set_wall, disk_points
    public :: material_t, create_material, assign_particles, update_stress
-   public :: kinetic_energy, centre_of_mass, frames_2d_t, create_frames, record_frame, make_folder, write_csv
+   public :: kinetic_energy, elastic_energy, centre_of_mass, frames_2d_t, create_frames, record_frame, make_folder, write_csv
    public :: print_heading, print_result, print_columns, print_row
-   public :: plot_history, plot_energy, draw_particles, animate_particles
+   public :: plot_history, plot_energy, draw_particles, animate_particles, film_particles
 end module fortmpm
