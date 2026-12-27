@@ -1352,3 +1352,28 @@ The four 2D examples now write a GIF as well. In `soil_strip` the movement is dr
 - gfortran runs `do concurrent` on one thread, so more threads do not help it. The small cantilever (512 particles) gets slower with more threads in flang and ifx.
 - fpm passes no optimisation flags to flang: give `-O3` yourself, or it is about 17 times slower. flang also needs `--target=x86_64-unknown-linux-gnu`, `-fdo-concurrent-to-openmp=host` for threads, and the path to its runtime library.
 - flang and ifx have their own pixi environments (`-e flang`, `-e ifx`), and there are no tasks for them yet. The tests have not been run with them.
+
+=== S10.13 Stress rotation (started 2026-12-27)
+
+*Question.* A particle carries $sigma_11 = -10$ and $sigma_22 = -20$. The soil turns by 90° without straining. What are the two stresses afterwards, and what does the code give?
+
+*Answer given* (user). They switch: the new $sigma_11$ is the old $sigma_22$. The body has not deformed any more, so only the direction rotates.
+
+*Review.* Correct: $-20$ and $-10$. The code keeps $-10$ and $-20$: turning gives no strain increment, so the soil model has nothing to do and the stress stays as it was.
+
+*Next* (open). For a small turn $dif omega$ per step (positive anticlockwise), $bold(sigma)^"new" = bold(R) bold(sigma) bold(R)^T$ with $bold(R) = mat(1, -dif omega; dif omega, 1)$. Multiply out, drop $dif omega^2$: what are the changes of $sigma_11$, $sigma_22$ and $sigma_12$? And how does $dif omega$ follow from the velocity gradients?
+
+*Answer given* (user), for $dif omega$: the anti-symmetric part. The strain formula with the plus changed to a minus.
+
+*Review.* Correct; it is called the spin (or vorticity) tensor. The order sets the sign: $dif omega = 1/2 (partial v_y \/ partial x - partial v_x \/ partial y) dif t$ is positive anticlockwise. A block spinning at rate $w$ gives $1/2 (w + w) dif t = w dif t$. The stress change is still open.
+
+*Answer given* (user), for the stress: $sigma_11^"new" = sigma_11 - 2 dif omega sigma_12$ and $sigma_22^"new" = sigma_22 + 2 dif omega sigma_12$.
+
+*Review.* Both correct. The third is $sigma_12^"new" = sigma_12 + dif omega (sigma_11 - sigma_22)$. Together: the Jaumann rate.
+
+*In the code* (typed by Claude). `update_strain` also returns the angle `domega`, and `step_motion` turns the old stress with `rotate_stress` before the soil model adds the new increment.
+- #insight `rotate_stress` uses cos and sin instead of the small angle formula. After 90° in 1000 steps the small angle formula gives $-20.025$ and $-9.975$, the exact one $-20$ and $-10$. The error adds up, because dropping $dif omega^2$ makes the stress a little larger every step.
+- Tests: the user's 90° example, 45° on the way, and one `step_motion` on a spinning block. They fail with the sign of the angle wrong; the last one fails if the call is left out. All 115 tests pass with LFortran.
+- Effect: the front of the soil collapse ends at 4.52 m instead of 4.41 m. The cantilever turns little and hardly changes. The strip and the thrown block do not turn and stay the same.
+- #todo In the collapse, stress updates that fail at more than 0.5 kPa went from 0.22 % to 0.42 % of all. Not looked into.
+- Not turned: the total strain `eps`, and any direction-dependent state inside a soil model. Mohr--Coulomb here has none.

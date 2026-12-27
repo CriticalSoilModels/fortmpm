@@ -10,7 +10,7 @@ module fortmpm
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
    use mod_mpm_g2p, only: pic_velocity, flip_velocity, update_particle_velocity, &
       update_strain, move_particles
-   use mod_mpm_stress, only: update_stress_elastic
+   use mod_mpm_stress, only: update_stress_elastic, rotate_stress
    use mod_mpm_model_1d, only: grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion
    use mod_mpm_model_2d, only: grid_2d_t, particles_2d_t, create_grid, set_wall, create_particles, step_motion
    use mod_mpm_material, only: material_t, create_material, assign_particles, update_stress
@@ -25,7 +25,7 @@ module fortmpm
    public :: internal_force, external_force
    public :: fold_ghosts, update_grid, mirror_ghosts
    public :: pic_velocity, flip_velocity, update_particle_velocity, update_strain, move_particles
-   public :: update_stress_elastic
+   public :: update_stress_elastic, rotate_stress
    public :: grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion
    public :: grid_2d_t, particles_2d_t, set_wall
    public :: material_t, create_material, assign_particles, update_stress

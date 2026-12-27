@@ -9,6 +9,7 @@ module mod_mpm_model_2d
    use mod_mpm_force, only: internal_force, external_force
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
    use mod_mpm_g2p, only: update_particle_velocity, update_strain, move_particles
+   use mod_mpm_stress, only: rotate_stress
    implicit none
    private
    public :: grid_2d_t, particles_2d_t
@@ -64,6 +65,7 @@ module mod_mpm_model_2d
       real(wp), allocatable :: vol(:)        !! volumes, per metre in z
       real(wp), allocatable :: eps(:,:)      !! total strains (6, np), tension positive
       real(wp), allocatable :: deps(:,:)     !! strain increments of the last step (6, np)
+      real(wp), allocatable :: domega(:)     !! angles turned in the last step, radians, positive anticlockwise
       real(wp), allocatable :: sig(:,:)      !! stresses (6, np), tension positive
       integer,  allocatable :: mat(:)        !! material numbers, 1 unless changed
       real(wp), allocatable :: f_ext(:,:)    !! external forces (2, np), per metre in z
@@ -237,13 +239,15 @@ contains
       allocate(particles%vel(2, n), source = 0.0_wp)
       allocate(particles%eps(6, n), source = 0.0_wp)
       allocate(particles%deps(6, n), source = 0.0_wp)
+      allocate(particles%domega(n), source = 0.0_wp)
       allocate(particles%sig(6, n), source = 0.0_wp)
       allocate(particles%f_ext(2, n), source = 0.0_wp)
       allocate(particles%mat(n), source = 1)
    end subroutine create_particles_2d
 
    pure subroutine step_motion_2d(grid, particles, dt, scheme, flip_fraction, status)
-      !! One time step of everything except the stress: velocities, strains, volumes and positions.
+      !! One time step of everything except the soil model: velocities, strains, volumes and positions.
+      !! It also turns the stress with the material: see rotate_stress.
       !! The caller must then update particles%sig from particles%deps, with its own material model.
       !! The same steps as in 1D: see step_motion_1d for the schemes, the external force and the errors.
       type(grid_2d_t),      intent(inout) :: grid
@@ -303,7 +307,10 @@ contains
 
       ! Strain before move, so the gradients are at the old positions
       call update_strain(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, vel_strain, dt, &
-                         particles%deps, particles%eps, particles%vol)
+                         particles%deps, particles%eps, particles%vol, particles%domega)
+
+      ! The soil model adds the stress from the strain. Turning with the material comes first, and is done here
+      call rotate_stress(particles%domega, particles%sig)
 
       call move_particles(grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, particles%x)
 

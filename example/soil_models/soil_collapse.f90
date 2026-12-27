@@ -4,8 +4,7 @@
 ! Half of the block is modelled: the left side is a roller, the plane of symmetry. The base is fixed (rough), the right side
 ! is free. The block starts with the stresses it has at rest between walls, then the wall is gone.
 !
-! There is no exact solution. Two limits of the code matter here:
-!    - the stress does not rotate with the soil yet, and this soil does turn
+! There is no exact solution. One limit of the code matters here:
 !    - there is no tension cut-off. Where the soil is pulled apart the stress update fails, and such a particle would keep its
 !      old stress. Here it is set to zero stress instead, as if it had come loose: see release_loose_soil
 ! So this shows that the pieces work together. It is not a validated result.

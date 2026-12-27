@@ -6,7 +6,8 @@ module test_g2p_2d
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_2d_t, create_grid, internal_force, &
-                      pic_velocity, flip_velocity, update_particle_velocity, update_strain, move_particles
+                      pic_velocity, flip_velocity, update_particle_velocity, update_strain, move_particles, &
+                      rotate_stress, particles_2d_t, create_particles, step_motion
    implicit none
    private
    public :: collect_g2p_2d
@@ -24,11 +25,13 @@ contains
    subroutine collect_g2p_2d(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(5))
+      allocate(testsuite(7))
       testsuite = [ &
          new_unittest("G2P 2D, velocities and positions", test_velocity), &
          new_unittest("G2P 2D, strain and volume", test_strain), &
          new_unittest("G2P 2D, small rotation gives no strain", test_rotation), &
+         new_unittest("G2P 2D, the stress turns with a spinning block", test_spin), &
+         new_unittest("step 2D turns the stress", test_step_turns), &
          new_unittest("G2P 2D, work of the forces is stress times strain", test_work), &
          new_unittest("G2P 2D, a uniform strip strains as in 1D", test_against_1d)]
    end subroutine collect_g2p_2d
@@ -76,7 +79,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: expected(6) = dt*[0.2_wp, -0.1_wp, 0.0_wp, 1.1_wp, 0.0_wp, 0.0_wp]
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np)
+      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np), domega(np)
       integer  :: b
 
       do b = 1, size(bases)
@@ -85,7 +88,7 @@ contains
          deps = 99.0_wp   ! leftovers from a previous step
          eps  = 1.0_wp    ! the increment must be added to this
          volp = 2.0_wp
-         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp)
+         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
 
          write(error_unit, '(a, i0, a, 6f8.4)') "       basis ", bases(b), ", deps got      ", deps(:, 1)
          write(error_unit, '(a, 6f8.4)')        "                deps expected ", expected
@@ -103,7 +106,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: turn(2, 2) = reshape([0.0_wp, 0.6_wp, -0.6_wp, 0.0_wp], [2, 2])
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np)
+      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np), domega(np)
       integer  :: b
 
       do b = 1, size(bases)
@@ -111,19 +114,106 @@ contains
          grid%vel = linear_field(grid, v0, turn)
          eps  = 0.0_wp
          volp = 1.0_wp
-         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp)
+         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
          write(error_unit, '(a, i0, a, es9.2)') "       basis ", bases(b), ", largest strain ", maxval(abs(deps))
          call check(error, all(abs(deps) < tol), "a rotation must give no strain")
          if (allocated(error)) return
+         call check(error, all(abs(domega - 0.6_wp*dt) < tol), "each particle must turn by 0.6 dt, anticlockwise")
+         if (allocated(error)) return
+         ! And with strain as well: dvx/dy = 0.4 and dvy/dx = 0.7
+         grid%vel = linear_field(grid, v0, grad)
+         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
+         call check(error, all(abs(domega - 0.5_wp*(0.7_wp - 0.4_wp)*dt) < tol), "wrong angle when the particle also strains")
+         if (allocated(error)) return
       end do
    end subroutine test_rotation
+
+   subroutine test_spin(error)
+      !! A block with sig_11 = -10, sig_22 = -20 and sig_33 = -5 is spun through 90 degrees in 1000 steps, without strain.
+      !! The stresses must swap: -20, -10, -5 and no shear. Halfway, at 45 degrees: -15, -15 and a shear of 5.
+      !! Also prints what the small angle formula gives.
+      type(error_type), allocatable, intent(out) :: error
+      integer,  parameter :: n = 1000
+      real(wp), parameter :: angle = 0.5_wp*acos(-1.0_wp)
+      real(wp), parameter :: turn(2, 2) = reshape([0.0_wp, 1.0_wp, -1.0_wp, 0.0_wp], [2, 2])
+      real(wp), parameter :: centre(2) = [4.0_wp, 4.0_wp]
+      type(grid_2d_t)      :: grid
+      type(particles_2d_t) :: block
+      real(wp) :: small(3), old(3), half(6), dw
+      integer  :: b, step
+
+      do b = 1, size(bases)
+         call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=1.0_wp, n_cells=[8, 8], basis=bases(b))
+         call create_particles(block, x_min=centre - 1, length=[2.0_wp, 2.0_wp], np=[4, 4], rho=1.0_wp)
+         grid%vel = linear_field(grid, -matmul(turn, centre), turn)   ! 1 rad/s about the centre
+         block%sig = 0.0_wp
+         block%sig(1, :) = -10.0_wp
+         block%sig(2, :) = -20.0_wp
+         block%sig(3, :) =  -5.0_wp
+         small = [-10.0_wp, -20.0_wp, 0.0_wp]
+         dw    = angle/n
+         do step = 1, n
+            call update_strain(block%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dw, block%deps, &
+                               block%eps, block%vol, block%domega)
+            call rotate_stress(block%domega, block%sig)
+            call move_particles(grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dw, block%x)
+            if (step == n/2) half = block%sig(:, 1)
+            old   = small
+            small = old + dw*[-2*old(3), 2*old(3), old(1) - old(2)]
+         end do
+
+         write(error_unit, '(a, i0, a, 3f12.6)') "       basis ", bases(b), ", 11, 22, 12 after 90 degrees: ", &
+            block%sig([1, 2, 4], 1)
+         write(error_unit, '(a, 3f12.6)') "                small angle formula: ", small
+         call check(error, all(abs(half - [-15.0_wp, -15.0_wp, -5.0_wp, 5.0_wp, 0.0_wp, 0.0_wp]) < 1.0e-10_wp), &
+                    "wrong stress after 45 degrees")
+         if (allocated(error)) return
+         call check(error, all(abs(block%sig - spread([-20.0_wp, -10.0_wp, -5.0_wp, 0.0_wp, 0.0_wp, 0.0_wp], 2, block%np)) &
+                               < 1.0e-10_wp), "the stresses must swap after 90 degrees")
+         if (allocated(error)) return
+         call check(error, all(abs(small - [-20.0_wp, -10.0_wp, 0.0_wp]) < 0.05_wp), "the small angle formula must be close")
+         if (allocated(error)) return
+      end do
+   end subroutine test_spin
+
+   subroutine test_step_turns(error)
+      !! step_motion itself must turn the stress. One step of a block that spins at 2 rad/s, so heavy that its stress hardly
+      !! moves it. Only particles away from the edge are checked: at the edge the grid velocity is not exactly linear.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: spin = 2.0_wp, step_dt = 1.0e-3_wp
+      type(grid_2d_t)      :: grid
+      type(particles_2d_t) :: block
+      real(wp) :: expected
+      logical  :: is_inner(256)
+      integer  :: b, s
+
+      do b = 1, size(bases)
+         do s = 1, 2
+            call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=1.0_wp, n_cells=[10, 10], basis=bases(b))
+            call create_particles(block, x_min=[1.0_wp, 1.0_wp], length=[8.0_wp, 8.0_wp], np=[16, 16], rho=1.0e9_wp)
+            block%vel(1, :) = -spin*(block%x(2, :) - 5)
+            block%vel(2, :) =  spin*(block%x(1, :) - 5)
+            block%sig(1, :) = -10.0_wp
+            block%sig(2, :) = -20.0_wp
+            call step_motion(grid, block, step_dt, trim(merge("usl ", "musl", s == 1)), 1.0_wp)
+
+            is_inner = all(abs(block%x_start - 5) < 1, dim=1)
+            expected = 5*sin(2*spin*step_dt)
+            write(error_unit, '(a, i0, a, 2f12.8)') "       basis ", bases(b), ", shear stress, and expected: ", &
+               sum(block%sig(4, :), mask=is_inner)/count(is_inner), expected
+            call check(error, count(is_inner) == 16 .and. all(abs(block%sig(4, :) - expected) < 1.0e-6_wp .or. .not. is_inner), &
+                       "step_motion must turn the stress")
+            if (allocated(error)) return
+         end do
+      end do
+   end subroutine test_step_turns
 
    subroutine test_work(error)
       !! With any velocities and stresses, the internal forces do minus the work that goes into the particles:
       !! dt sum_i f_i.v_i = -sum_p V_p sig_p.deps_p. Only true if the shear strain is the engineering one.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np), vol_old(np), sig(6, np), work_grid, work_p
+      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np), domega(np), vol_old(np), sig(6, np), work_grid, work_p
       integer  :: b, p_i
 
       do b = 1, size(bases)
@@ -136,7 +226,7 @@ contains
          vol_old  = volp
          eps      = 0.0_wp
          call internal_force(xp, volp, sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
-         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp)
+         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
 
          work_grid = dt*sum(grid%f*grid%vel)
          work_p    = 0.0_wp
@@ -154,7 +244,7 @@ contains
       !! Every row of nodes with the same random velocities in x and none in y: each particle must get the 1D strain.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np), deps_1d(6, np), eps_1d(6, np), vol_1d(np)
+      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np), domega(np), deps_1d(6, np), eps_1d(6, np), vol_1d(np)
       real(wp), allocatable :: v_row(:)
       integer  :: b, j
 
@@ -171,7 +261,7 @@ contains
          eps_1d  = 0.0_wp
          volp    = 1.0_wp
          vol_1d  = 1.0_wp
-         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp)
+         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
          call update_strain(xp(1, :), grid%x_node_1(1), grid%h, grid%n_x, grid%basis, v_row, dt, deps_1d, eps_1d, vol_1d)
          call check(error, all(abs(deps - deps_1d) < tol) .and. all(abs(volp - vol_1d) < tol), "not the same as in 1D")
          if (allocated(error)) return

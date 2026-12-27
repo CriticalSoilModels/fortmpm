@@ -252,12 +252,14 @@ contains
       vp = (1.0_wp - flip_fraction) * vp_pic + flip_fraction * vp_flip
    end subroutine update_particle_velocity_2d
 
-   pure subroutine update_strain_2d(xp, x_node_1, h, n_x, n_y, basis, grid_vel, dt, deps, eps, volp)
+   pure subroutine update_strain_2d(xp, x_node_1, h, n_x, n_y, basis, grid_vel, dt, deps, eps, volp, domega)
       !! Strain increment from the grid velocity, in plane strain:
       !!    deps_11 = dt sum_i dN_i/dx v_x,   deps_22 = dt sum_i dN_i/dy v_y,   deps_12 = dt sum_i (dN_i/dy v_x + dN_i/dx v_y)
       !! The shear is the engineering one, twice the tensor's. The soil models expect that, and then the sum of
       !! sig*deps over the six components is the work. Components 33, 13 and 23 are zero.
       !! Also adds it to the total strain, and updates the volume, vol = vol (1 + deps_11 + deps_22).
+      !! The angle the particle turns uses the same gradients as the shear, with a minus: domega = dt (dv_y/dx - dv_x/dy)/2.
+      !! The total strain is a plain sum that is not turned, so it means little after large rotations.
       !! Call before move_particles: the gradients must be at the start-of-step positions.
       real(wp), intent(in)    :: xp(:,:)         !! particle positions (2, np)
       real(wp), intent(in)    :: x_node_1(2)     !! position of node 1
@@ -270,6 +272,7 @@ contains
       real(wp), intent(out)   :: deps(:,:)       !! particle strain increments (6, np) in the order 11, 22, 33, 12, 13, 23
       real(wp), intent(inout) :: eps(:,:)        !! particle total strains (6, np)
       real(wp), intent(inout) :: volp(:)         !! particle volumes, per metre in z
+      real(wp), intent(out)   :: domega(:)       !! angle each particle turns, radians, positive anticlockwise
 
       ! Local variables
       integer  :: p_i, a, n_node
@@ -280,10 +283,12 @@ contains
          call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
          deps(:, p_i) = 0.0_wp
+         domega(p_i)  = 0.0_wp
          do a = 1, n_node
             deps(1, p_i) = deps(1, p_i) + dt * dshp(1, a) * grid_vel(1, node(a))
             deps(2, p_i) = deps(2, p_i) + dt * dshp(2, a) * grid_vel(2, node(a))
             deps(4, p_i) = deps(4, p_i) + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
+            domega(p_i)  = domega(p_i) + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
          end do
 
          eps(:, p_i) = eps(:, p_i) + deps(:, p_i)
