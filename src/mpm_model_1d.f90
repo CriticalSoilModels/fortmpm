@@ -20,6 +20,14 @@ module mod_mpm_model_1d
       module procedure create_grid_1d
    end interface create_grid
 
+   interface create_particles
+      module procedure create_particles_1d
+   end interface create_particles
+
+   interface step_motion
+      module procedure step_motion_1d
+   end interface step_motion
+
    type :: grid_1d_t
       !! Uniform grid over the domain from x_min to x_max. Node j is at x_node_1 + (j - 1)*h, for j = 1, ..., nn.
       !! For quadratic shape functions there is a ghost node outside each end: node 1 and node nn. Ghosts are numbered
@@ -116,7 +124,7 @@ contains
       allocate(grid%vel(grid%nn), source = 0.0_wp)
    end subroutine create_grid_1d
 
-   pure subroutine create_particles(particles, x_left, length, np, rho, status)
+   pure subroutine create_particles_1d(particles, x_left, length, np, rho, status)
       !! Fills the piece from x_left to x_left + length with np equal particles, each at the centre of its share.
       !! They start at rest, free of stress and with no external force: set particles%vel, particles%sig or
       !! particles%f_ext afterwards to change that.
@@ -155,9 +163,9 @@ contains
       allocate(particles%sig(6, np), source = 0.0_wp)
       allocate(particles%f_ext(np), source = 0.0_wp)
       allocate(particles%mat(np), source = 1)
-   end subroutine create_particles
+   end subroutine create_particles_1d
 
-   subroutine step_motion(grid, particles, dt, scheme, flip_fraction, status)
+   subroutine step_motion_1d(grid, particles, dt, scheme, flip_fraction, status)
       !! One time step of everything except the stress: velocities, strains, volumes and positions.
       !! The caller must then update particles%sig from particles%deps, with its own material model.
       !!
@@ -230,7 +238,7 @@ contains
 
       problem = particle_error(MPM_OUTSIDE_GRID, "step_motion", "left the grid", is_outside(grid, particles))
       call report(problem, status)
-   end subroutine step_motion
+   end subroutine step_motion_1d
 
    pure function is_outside(grid, particles) result(outside)
       !! True for every particle that is not in the domain.

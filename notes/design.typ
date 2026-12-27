@@ -23,7 +23,7 @@
 - #decided (2026-12-19) LFortran is the default compiler, for its stricter checks. It needs
   `conda activate fpm` (originally a separate `lfortran` environment). By default it checks array bounds, rejects undeclared variables, and
   does not allocate an array automatically on assignment, so arrays are allocated explicitly.
-  LFortran calls itself alpha, so `gfortran` is kept as a second opinion.
+  LFortran calls itself alpha, so `gfortran` is kept as a second opinion. #superseded (2026-12-27, user: tests run with LFortran only; the gfortran task stays for tracking down problems)
 - #superseded (2026-12-26: pixi, see below) One conda environment, `fpm`, holds LFortran 0.71 and gfortran 15. It sets
   `FPM_FFLAGS="--std=f23 --strict-array-bounds-checking"` (changed 2026-12-26, see @sec-interfaces): standard Fortran only, and arrays passed to a
   routine must be exactly the expected size. `-g` is left out because it breaks fpm's link step with LFortran.

@@ -1,16 +1,30 @@
-! Set-up shared by every 2D model. The 1D counterpart is mpm_model_1d.f90, and the rules are the same.
+! Set-up and time step shared by every 2D model, in plane strain. The 1D counterpart is mpm_model_1d.f90, and the rules
+! are the same.
 module mod_mpm_model_2d
    use mod_mpm_kinds, only: wp
    use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC
-   use mod_mpm_status, only: mpm_status_t, input_error, report
-   use mod_mpm_shape, only: ghost_layers
+   use mod_mpm_status, only: mpm_status_t, MPM_OUTSIDE_GRID, input_error, particle_error, report
+   use mod_mpm_shape, only: ghost_layers, is_inside
+   use mod_mpm_transfer, only: particles_to_grid
+   use mod_mpm_force, only: internal_force, external_force
+   use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
+   use mod_mpm_g2p, only: update_particle_velocity, update_strain, move_particles
    implicit none
    private
-   public :: grid_2d_t, create_grid, set_wall
+   public :: grid_2d_t, particles_2d_t
+   public :: create_grid, set_wall, create_particles, step_motion
 
    interface create_grid
       module procedure create_grid_2d
    end interface create_grid
+
+   interface create_particles
+      module procedure create_particles_2d
+   end interface create_particles
+
+   interface step_motion
+      module procedure step_motion_2d
+   end interface step_motion
 
    type :: grid_2d_t
       !! Uniform grid of square cells over the domain from x_min to x_max, each (x, y).
@@ -38,6 +52,22 @@ module mod_mpm_model_2d
       real(wp), allocatable :: acc(:,:)      !! nodal acceleration (2, nn)
       real(wp), allocatable :: vel(:,:)      !! nodal velocity (2, nn) at the end of the step
    end type grid_2d_t
+
+   type :: particles_2d_t
+      !! Stress and strain have six components, first index, in the order 11, 22, 33, 12, 13, 23, with the engineering
+      !! shear strain. x is direction 1 and y is direction 2.
+      integer :: np                          !! number of particles
+      real(wp), allocatable :: x(:,:)        !! positions (2, np)
+      real(wp), allocatable :: x_start(:,:)  !! positions at the start of the run (2, np)
+      real(wp), allocatable :: m(:)          !! masses, per metre in z
+      real(wp), allocatable :: vel(:,:)      !! velocities (2, np)
+      real(wp), allocatable :: vol(:)        !! volumes, per metre in z
+      real(wp), allocatable :: eps(:,:)      !! total strains (6, np), tension positive
+      real(wp), allocatable :: deps(:,:)     !! strain increments of the last step (6, np)
+      real(wp), allocatable :: sig(:,:)      !! stresses (6, np), tension positive
+      integer,  allocatable :: mat(:)        !! material numbers, 1 unless changed
+      real(wp), allocatable :: f_ext(:,:)    !! external forces (2, np), per metre in z
+   end type particles_2d_t
 
 contains
 
@@ -162,5 +192,135 @@ contains
          if (kind == "fixed") grid%is_fixed(:, n_i) = .true.
       end do
    end subroutine set_wall
+
+   pure subroutine create_particles_2d(particles, x_min, length, np, rho, status)
+      !! Fills a rectangle with np(1) by np(2) equal particles, each at the centre of its share. They are numbered left to
+      !! right, row by row from the bottom. They start at rest, free of stress and with no external force: set
+      !! particles%vel, particles%sig or particles%f_ext afterwards to change that.
+      type(particles_2d_t), intent(out) :: particles
+      real(wp), intent(in) :: x_min(2)   !! bottom left corner of the rectangle
+      real(wp), intent(in) :: length(2)  !! its width and height
+      integer,  intent(in) :: np(2)      !! number of particles in x and y: cells filled times particles per cell
+      real(wp), intent(in) :: rho        !! density
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
+
+      type(mpm_status_t) :: problem
+      real(wp) :: vol
+      integer  :: i, j, p_i, n
+
+      if (.not. all(length > 0.0_wp)) then
+         problem = input_error("create_particles", "length must be positive")
+      else if (any(np < 1)) then
+         problem = input_error("create_particles", "np must be at least 1")
+      else if (.not. rho > 0.0_wp) then
+         problem = input_error("create_particles", "rho must be positive")
+      end if
+      call report(problem, status)
+      if (problem%failed()) return
+
+      n = np(1)*np(2)
+      particles%np = n
+      allocate(particles%x(2, n), particles%x_start(2, n))
+      p_i = 0
+      do j = 1, np(2)
+         do i = 1, np(1)
+            p_i = p_i + 1
+            particles%x(1, p_i) = x_min(1) + (real(i, wp) - 0.5_wp)*length(1)/np(1)
+            particles%x(2, p_i) = x_min(2) + (real(j, wp) - 0.5_wp)*length(2)/np(2)
+         end do
+      end do
+      particles%x_start = particles%x
+
+      vol = (length(1)/np(1))*(length(2)/np(2))
+      allocate(particles%vol(n), source = vol)
+      allocate(particles%m(n), source = rho*vol)
+      allocate(particles%vel(2, n), source = 0.0_wp)
+      allocate(particles%eps(6, n), source = 0.0_wp)
+      allocate(particles%deps(6, n), source = 0.0_wp)
+      allocate(particles%sig(6, n), source = 0.0_wp)
+      allocate(particles%f_ext(2, n), source = 0.0_wp)
+      allocate(particles%mat(n), source = 1)
+   end subroutine create_particles_2d
+
+   pure subroutine step_motion_2d(grid, particles, dt, scheme, flip_fraction, status)
+      !! One time step of everything except the stress: velocities, strains, volumes and positions.
+      !! The caller must then update particles%sig from particles%deps, with its own material model.
+      !! The same steps as in 1D: see step_motion_1d for the schemes, the external force and the errors.
+      type(grid_2d_t),      intent(inout) :: grid
+      type(particles_2d_t), intent(inout) :: particles
+      real(wp),     intent(in) :: dt             !! time step
+      character(*), intent(in) :: scheme         !! "usl" or "musl"
+      real(wp),     intent(in) :: flip_fraction  !! 0 = PIC, 1 = FLIP
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
+
+      ! Local variables. Allocated, because a large grid would not fit on the stack
+      real(wp), allocatable :: vel_strain(:,:)              ! grid velocity used for the strain
+      real(wp), allocatable :: f_ext(:,:)                   ! nodal external force
+      real(wp), allocatable :: zero_f(:,:), acc_unused(:,:) ! for the second P2G of MUSL
+      type(mpm_status_t) :: problem
+
+      if (scheme /= "usl" .and. scheme /= "musl") then
+         problem = input_error("step_motion", "scheme must be usl or musl")
+      else
+         problem = particle_error(MPM_OUTSIDE_GRID, "step_motion", "is outside the grid before the step", &
+                                  is_outside(grid, particles))
+      end if
+      if (problem%failed()) then
+         call report(problem, status)
+         return
+      end if
+
+      allocate(vel_strain(2, grid%nn), f_ext(2, grid%nn))
+
+      call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, &
+                             grid%mass, grid%mom)
+
+      call internal_force(particles%x, particles%vol, particles%sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, &
+                          grid%f)
+      call external_force(particles%x, particles%f_ext, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, f_ext)
+      grid%f = grid%f + f_ext
+
+      call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%normal, grid%is_fixed, grid%mass, grid%mom, grid%f)
+      call update_grid(grid%nn, grid%mass, grid%mom, grid%f, dt, grid%is_fixed, grid%min_mass, grid%acc, grid%vel)
+      call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%normal, grid%is_fixed, grid%acc, grid%vel)
+
+      call update_particle_velocity(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, &
+                                    grid%acc, dt, flip_fraction, particles%vel)
+
+      select case (scheme)
+      case ("usl")
+         vel_strain = grid%vel
+      case ("musl")
+         ! update_grid with zero force gives momentum/mass, with fixed and empty nodes zeroed
+         allocate(zero_f(2, grid%nn), acc_unused(2, grid%nn))
+         zero_f = 0.0_wp
+         call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%n_x, grid%n_y, &
+                                grid%basis, grid%mass, grid%mom)
+         call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%normal, grid%is_fixed, grid%mass, grid%mom, zero_f)
+         call update_grid(grid%nn, grid%mass, grid%mom, zero_f, dt, grid%is_fixed, grid%min_mass, acc_unused, vel_strain)
+         call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%normal, grid%is_fixed, acc_unused, vel_strain)
+      end select
+
+      ! Strain before move, so the gradients are at the old positions
+      call update_strain(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, vel_strain, dt, &
+                         particles%deps, particles%eps, particles%vol)
+
+      call move_particles(grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, particles%x)
+
+      problem = particle_error(MPM_OUTSIDE_GRID, "step_motion", "left the grid", is_outside(grid, particles))
+      call report(problem, status)
+   end subroutine step_motion_2d
+
+   pure function is_outside(grid, particles) result(outside)
+      !! True for every particle that is not in the domain.
+      type(grid_2d_t),      intent(in) :: grid
+      type(particles_2d_t), intent(in) :: particles
+      logical :: outside(particles%np)
+      integer :: p_i
+
+      do p_i = 1, particles%np
+         outside(p_i) = .not. all(is_inside(particles%x(:, p_i), grid%x_min, grid%x_max))
+      end do
+   end function is_outside
 
 end module mod_mpm_model_2d

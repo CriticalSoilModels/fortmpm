@@ -1,7 +1,7 @@
 # The environment to build and run fortMPM. Install pixi (https://pixi.sh), then:
 #
 #   pixi run test                    every test, with LFortran
-#   pixi run test-gfortran           the same with gfortran and array checks
+#   pixi run test-gfortran           the same with gfortran and array checks, optional
 #   pixi run example soil_column     one of the programs in example/, compiled for speed
 #   pixi run notes                   notes/fortmpm.pdf
 #   pixi shell                       a shell with all of it, to use fpm directly; leave with: exit

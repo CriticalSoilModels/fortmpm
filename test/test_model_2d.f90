@@ -1,23 +1,32 @@
-! Tests for the 2D set-up.
+! Tests for the 2D set-up and the time step.
 module test_model_2d
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_2d_t, create_grid, mpm_status_t, MPM_BAD_INPUT
+   use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, grid_2d_t, particles_2d_t, &
+                      create_grid, set_wall, create_particles, step_motion, material_t, create_material, &
+                      assign_particles, update_stress, mpm_status_t, MPM_BAD_INPUT, MPM_OUTSIDE_GRID
    implicit none
    private
    public :: collect_model_2d
 
    real(wp), parameter :: tol = 1000*epsilon(1.0_wp)
+   integer,  parameter :: bases(2) = [BASIS_LINEAR, BASIS_QUADRATIC]
+   character(4), parameter :: schemes(2) = ["usl ", "musl"]
 
 contains
 
    subroutine collect_model_2d(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(3))
+      allocate(testsuite(7))
       testsuite = [ &
          new_unittest("create 2D grid, linear", test_linear), &
          new_unittest("create 2D grid, quadratic", test_quadratic), &
-         new_unittest("create 2D grid, wrong input", test_wrong_input)]
+         new_unittest("create 2D grid, wrong input", test_wrong_input), &
+         new_unittest("create 2D particles", test_create_particles), &
+         new_unittest("step 2D, thrown block", test_thrown_block), &
+         new_unittest("step 2D, strip with rollers is the 1D column", test_strip), &
+         new_unittest("step 2D, a particle that leaves is reported", test_leaves)]
    end subroutine collect_model_2d
 
    subroutine test_linear(error)
@@ -63,5 +72,135 @@ contains
       call create_grid(grid, [0.0_wp, 0.0_wp], 1.0_wp, [4, 3], 99, status(3))
       call check(error, all(status%code == MPM_BAD_INPUT), "wrong input must be reported")
    end subroutine test_wrong_input
+
+   subroutine test_create_particles(error)
+      !! 2 x 1 from (1, 2) in 4 x 2 particles: 0.5 x 0.5 each.
+      type(error_type), allocatable, intent(out) :: error
+      type(particles_2d_t) :: block
+
+      call create_particles(block, x_min=[1.0_wp, 2.0_wp], length=[2.0_wp, 1.0_wp], np=[4, 2], rho=3.0_wp)
+      call check(error, block%np, 8, "wrong number of particles")
+      if (allocated(error)) return
+      call check(error, all(abs(block%x(1, :) - [1.25_wp, 1.75_wp, 2.25_wp, 2.75_wp, 1.25_wp, 1.75_wp, 2.25_wp, 2.75_wp]) < tol), &
+                 "wrong positions in x")
+      if (allocated(error)) return
+      call check(error, all(abs(block%x(2, 1:4) - 2.25_wp) < tol) .and. all(abs(block%x(2, 5:8) - 2.75_wp) < tol), &
+                 "wrong positions in y")
+      if (allocated(error)) return
+      call check(error, all(abs(block%vol - 0.25_wp) < tol) .and. all(abs(block%m - 0.75_wp) < tol), "wrong volume or mass")
+   end subroutine test_create_particles
+
+   subroutine test_thrown_block(error)
+      !! A free block thrown sideways under gravity moves without strain. After n steps v = (2, -g n dt), and it has moved
+      !! by 2 n dt and -g dt**2 (1 + 2 + ... + n), since each step moves with the velocity at its end.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: g = 10.0_wp, dt = 0.01_wp
+      integer,  parameter :: n = 10
+      type(grid_2d_t)      :: grid
+      type(particles_2d_t) :: block
+      integer :: b, s, step
+
+      do b = 1, size(bases)
+         do s = 1, size(schemes)
+            call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=0.5_wp, n_cells=[6, 5], basis=bases(b))
+            call create_particles(block, x_min=[0.6_wp, 0.9_wp], length=[1.0_wp, 0.8_wp], np=[4, 3], rho=3.0_wp)
+            block%vel(1, :)   = 2.0_wp
+            block%f_ext(2, :) = -block%m*g
+            do step = 1, n
+               call step_motion(grid, block, dt, trim(schemes(s)), 1.0_wp)
+            end do
+            call check(error, all(abs(block%vel(1, :) - 2.0_wp) < tol) .and. all(abs(block%vel(2, :) + g*n*dt) < tol), &
+                       "wrong velocity")
+            if (allocated(error)) return
+            call check(error, all(abs(block%x(1, :) - block%x_start(1, :) - 2*n*dt) < tol), "wrong displacement in x")
+            if (allocated(error)) return
+            call check(error, all(abs(block%x(2, :) - block%x_start(2, :) + g*dt**2*n*(n + 1)/2) < tol), &
+                       "wrong displacement in y")
+            if (allocated(error)) return
+            call check(error, all(abs(block%eps) < tol), "a thrown block must not strain")
+            if (allocated(error)) return
+         end do
+      end do
+   end subroutine test_thrown_block
+
+   subroutine test_strip(error)
+      !! Soil with gravity switched on at once, in 1D and as a strip 3 cells wide with rollers on the sides. Every row of
+      !! the strip must do what the 1D particle at that height does, and all the stresses must match.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: h = 0.5_wp, rho = 1.8_wp, gravity = 9.81_wp, G = 5.0e3_wp, nu = 0.3_wp
+      integer,  parameter :: n_cells = 6, n_wide = 3, ppc = 2, n_steps = 30   ! half a swing: the largest stress
+      real(wp) :: dt, u_1d, worst_u, worst_sig, sig_expected(6)
+      type(grid_1d_t)      :: grid_1d
+      type(particles_1d_t) :: column
+      type(grid_2d_t)      :: grid
+      type(particles_2d_t) :: strip
+      type(material_t)     :: mat_1d(1), mat_2d(1)
+      integer :: b, step, p_i, row
+
+      dt = 0.4_wp*h/sqrt(2*G*(1 - nu)/(1 - 2*nu)/rho)
+
+      do b = 1, size(bases)
+         call create_grid(grid_1d, x_min=0.0_wp, h=h, n_cells=n_cells+1, basis=bases(b))
+         grid_1d%is_fixed(grid_1d%node_min) = .true.
+         call create_particles(column, x_left=0.0_wp, length=n_cells*h, np=n_cells*ppc, rho=rho)
+         column%f_ext = -column%m*gravity
+         call create_material(mat_1d(1), linear_elastic_model(G=G, nu=nu))
+         call assign_particles(mat_1d, column%mat)
+
+         call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=h, n_cells=[n_wide, n_cells+1], basis=bases(b))
+         call set_wall(grid, "left", "roller")
+         call set_wall(grid, "right", "roller")
+         call set_wall(grid, "bottom", "fixed")
+         call create_particles(strip, x_min=[0.0_wp, 0.0_wp], length=[n_wide*h, n_cells*h], np=[n_wide*ppc, n_cells*ppc], &
+                               rho=rho)
+         strip%f_ext(2, :) = -strip%m*gravity
+         call create_material(mat_2d(1), linear_elastic_model(G=G, nu=nu))
+         call assign_particles(mat_2d, strip%mat)
+
+         do step = 1, n_steps
+            call step_motion(grid_1d, column, dt, "musl", 1.0_wp)
+            call update_stress(mat_1d, column%deps, INTEGRATION_EULER, column%sig)
+            call step_motion(grid, strip, dt, "musl", 1.0_wp)
+            call update_stress(mat_2d, strip%deps, INTEGRATION_EULER, strip%sig)
+         end do
+
+         worst_u   = 0.0_wp
+         worst_sig = 0.0_wp
+         do p_i = 1, strip%np
+            row  = (p_i - 1)/(n_wide*ppc) + 1
+            u_1d = column%x(row) - column%x_start(row)
+            worst_u = max(worst_u, abs(strip%x(1, p_i) - strip%x_start(1, p_i)), &
+                          abs(strip%x(2, p_i) - strip%x_start(2, p_i) - u_1d))
+            ! Up is direction 1 in 1D and direction 2 here
+            sig_expected = [column%sig(2, row), column%sig(1, row), column%sig(3, row), 0.0_wp, 0.0_wp, 0.0_wp]
+            worst_sig = max(worst_sig, maxval(abs(strip%sig(:, p_i) - sig_expected)))
+         end do
+         call check(error, minval(column%sig(1, :)) < -10.0_wp, "nothing happened, so this tests nothing")
+         if (allocated(error)) return
+         call check(error, worst_u < 1.0e-12_wp, "the strip moves differently from the 1D column")
+         if (allocated(error)) return
+         call check(error, worst_sig < 1.0e-8_wp, "the stresses differ from the 1D column")
+         if (allocated(error)) return
+      end do
+   end subroutine test_strip
+
+   subroutine test_leaves(error)
+      !! Moving at 10 in y only, from 0.3 below the top.
+      type(error_type), allocatable, intent(out) :: error
+      type(grid_2d_t)      :: grid
+      type(particles_2d_t) :: block
+      type(mpm_status_t)   :: status
+
+      call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=1.0_wp, n_cells=[4, 3], basis=BASIS_QUADRATIC)
+      call create_particles(block, x_min=[1.0_wp, 1.7_wp], length=[1.0_wp, 1.0_wp], np=[2, 2], rho=1.0_wp)
+      block%vel(2, :) = 10.0_wp
+      call step_motion(grid, block, 0.01_wp, "musl", 1.0_wp, status)
+      call check(error, .not. status%failed(), "nothing has left yet")
+      if (allocated(error)) return
+      call step_motion(grid, block, 0.05_wp, "musl", 1.0_wp, status)
+      call check(error, status%code, MPM_OUTSIDE_GRID, "a particle left the grid")
+      if (allocated(error)) return
+      call check(error, status%n_failed == 2 .and. status%p_first == 3, "the top two particles left")
+   end subroutine test_leaves
 
 end module test_model_2d

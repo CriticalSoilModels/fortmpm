@@ -1304,3 +1304,16 @@ Set up (2026-12-26, by Claude): `grid_2d_t` and its `create_grid` in `mpm_model_
 - #insight A test of exactly this: for any node velocities, $Delta t sum_i bold(f)_i dot bold(v)_i = -sum_p V_p sigma_p dot Delta epsilon_p$. It holds to rounding, and fails with half the shear. It ties the internal force and the strain together, whatever the velocities.
 - In the code (typed by Claude): 2D versions of all five routines in `mpm_g2p.f90`, under the same names. 109 tests pass with both compilers.
 - #todo *Large rotation.* A small rotation gives no strain, but the stress must turn with the soil, and nothing does that yet. It needs an objective stress rate, such as Jaumann's, before any problem in which the soil rotates much.
+
+=== S10.10 The 2D time step, and two checks (2026-12-27, typed by Claude)
+
+`particles_2d_t`, `create_particles` for a rectangle and `step_motion` in `mpm_model_2d.f90`, with the same names and the same order of steps as in 1D.
+
+*Thrown block* (`example/gravity/thrown_block.f90`): thrown sideways and up, quadratic, 1.1 s. $x$ is right to $10^(-13)$ m, and $y$ is $g t Delta t \/ 2 = 15.4$ mm too low, as expected from the time stepping.
+
+*Soil strip* (`example/gravity/soil_strip.f90`): the 10 m column as a strip 4 cells wide between two rollers, gravity switched on at once, 3 periods. Every particle against the 1D particle at its height: stress within $2 times 10^(-12)$ kPa, displacement within $2 times 10^(-15)$ m, no sideways motion. So the 2D code reduces to the 1D one.
+
+#insight *The cutoff for empty nodes matters.* The thrown block should not strain at all, but strained by $4 times 10^(-7)$. The cause is `min_mass = 1e-10`: with quadratic functions a particle can barely touch a node, with a tiny mass but a gradient that is not as tiny, and the cutoff sets that node's velocity to zero. With a cutoff of $10^(-6)$ the strain was $1.5 times 10^(-3)$; with $10^(-30)$ it was rounding.
+- #todo The cutoff is an absolute mass, so its effect depends on the units and the particle size. Make it relative to the particle mass?
+
+#decided (2026-12-27, user) *Tests run with LFortran only*, no longer with gfortran as well. LFortran also runs `do concurrent` on threads, gfortran 15.2 does not. What we give up: gfortran checks that everything called inside `do concurrent` is `pure`, which LFortran accepts silently.
