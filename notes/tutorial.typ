@@ -1201,4 +1201,19 @@ $ M_(i j) = sum_p m_p N_i (x_p) N_j (x_p) quad "(consistent)", quad quad m_i = s
   In MPM the consistent matrix is singular whenever there are too few particles, and it changes every step.
 - Lumped: no system to solve, momentum is still conserved, but moving velocity to the grid and back smooths it. That is part of why PIC loses energy.
 
-*S10.5* (open). The node number inside the double loop of `node_numbers` in `mpm_shape.f90`.
+*S10.5.* The node number inside the double loop of `node_numbers` in `mpm_shape.f90`.
+
+#confusion (user, 2026-12-26) What is the `node` array for? Are we generating a connectivity array for the entire grid?
+- No. It is a small list for one particle, recalculated for each particle each step and then overwritten. `node(a)` says which entry of the grid arrays `shp(a)` goes to.
+- In 1D the nodes a particle feels are consecutive, so `n_id` alone was enough: `grid_mass(n_id:n_id_right)`. In 2D, with the grid stored as one long list, they are not: 8, 9, then 13, 14. The jump is one row.
+- A finite element connectivity array holds the same kind of information, stored for every element, because an unstructured mesh has no formula for it.
+
+*Question* (user, 2026-12-26). Why do we need `i_first` and `j_first`? Will they be used to order the ghost nodes?
+- They say where the particle is on the grid: column and row of the bottom left node it feels. They are the `n_id` of the 1D shape functions, once in $x$ and once in $y$. The loop's `i` and `j` only count 1 to `n` within the particle's own nodes.
+- They do not order the ghosts, but they can point at one: quadratic, $x = 0.25$, $h = 1$ gives `i_first = 0`.
+- #insight The numbering of S10.4 has no room for ghosts. With 5 nodes in a row, column 0 of row 2 gets number $1 times 5 + 0 = 5$, which is the right end of row 1. No error, just mass at the wrong wall.
+- #proposed Count the ghosts as ordinary columns and rows: the caller passes `i_first + N_GHOST`, `j_first + N_GHOST` and `n_row = nn_x + 2*N_GHOST`. `node_numbers` itself does not change. The $5 times 4$ grid becomes $7 times 6 = 42$ entries, and the ghost above becomes $2 times 7 + 1 = 15$.
+
+*S10.5, answer given, correct* (user): `node(a) = (j_first + j - 2) * n_row + i_first + (i - 1)`.
+
+*Review.* Nothing to change. The grid row is `j_first + j - 1`, and the full rows below it are one fewer, hence the $-2$. All 86 tests pass with both compilers.

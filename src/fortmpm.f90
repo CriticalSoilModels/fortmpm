@@ -3,7 +3,7 @@ module fortmpm
    use mod_mpm_kinds, only: wp
    use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP, N_GHOST
    use mod_mpm_status, only: mpm_status_t, MPM_OK, MPM_BAD_INPUT, MPM_OUTSIDE_GRID, MPM_STRESS_FAILED
-   use mod_mpm_shape, only: linear_shape_functions, quadratic_shape_functions, shape_functions, combine_shape_functions, is_inside
+   use mod_mpm_shape, only: linear_shape_functions, quadratic_shape_functions, shape_functions, combine_shape_functions, node_numbers, is_inside
    use mod_mpm_transfer, only: particles_to_grid
    use mod_mpm_force, only: internal_force, external_force
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
@@ -16,7 +16,7 @@ module fortmpm
    private
    public :: wp
    public :: mpm_status_t, MPM_OK, MPM_BAD_INPUT, MPM_OUTSIDE_GRID, MPM_STRESS_FAILED
-   public :: linear_shape_functions, quadratic_shape_functions, shape_functions, combine_shape_functions, is_inside
+   public :: linear_shape_functions, quadratic_shape_functions, shape_functions, combine_shape_functions, node_numbers, is_inside
    public :: BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP, N_GHOST
    public :: particles_to_grid
    public :: internal_force, external_force

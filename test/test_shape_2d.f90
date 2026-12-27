@@ -2,7 +2,7 @@
 module test_shape_2d
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, shape_functions, combine_shape_functions, BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP
+   use fortmpm, only: wp, shape_functions, combine_shape_functions, node_numbers, BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP
    implicit none
    private
    public :: collect_shape_2d
@@ -15,11 +15,13 @@ contains
    subroutine collect_shape_2d(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(3))
+      allocate(testsuite(5))
       testsuite = [ &
          new_unittest("2D, linear, the particle of S10.1", test_table), &
          new_unittest("2D, weights add up to 1, gradients to 0", test_sums), &
-         new_unittest("2D, gradients against finite differences", test_gradients)]
+         new_unittest("2D, gradients against finite differences", test_gradients), &
+         new_unittest("2D, node numbers (S10.4)", test_node_numbers), &
+         new_unittest("2D, node numbers belong to the weights", test_node_positions)]
    end subroutine collect_shape_2d
 
    subroutine test_table(error)
@@ -84,6 +86,45 @@ contains
          end do
       end do
    end subroutine test_gradients
+
+   subroutine test_node_numbers(error)
+      !! 5 nodes in a row. Linear from column 3, row 2; quadratic from column 2, row 1.
+      type(error_type), allocatable, intent(out) :: error
+      integer, parameter :: linear(4) = [8, 9, 13, 14], quadratic(9) = [2, 3, 4, 7, 8, 9, 12, 13, 14]
+      integer :: node(MAX_SHP**2)
+
+      call node_numbers(2, 3, 2, 5, node)
+      write(error_unit, '(a, 4i4, a, 4i4)') "       linear:    got ", node(1:4), "  expected ", linear
+      call check(error, all(node(1:4) == linear), "wrong node numbers, 4 nodes")
+      if (allocated(error)) return
+      call node_numbers(3, 2, 1, 5, node)
+      write(error_unit, '(a, 9i4, a, 9i4)') "       quadratic: got ", node(1:9), "  expected ", quadratic
+      call check(error, all(node(1:9) == quadratic), "wrong node numbers, 9 nodes")
+   end subroutine test_node_numbers
+
+   subroutine test_node_positions(error)
+      !! The weighted mean of the node positions is the point itself, but only if each weight goes with its own node.
+      !! The position of a node follows from its number.
+      type(error_type), allocatable, intent(out) :: error
+      real(wp), parameter :: point(2) = [1.13_wp, 0.82_wp], h = 0.5_wp
+      integer,  parameter :: n_row = 5
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), unused(MAX_SHP), unused_2(MAX_SHP), mean(2)
+      integer  :: node(MAX_SHP**2), a, b, n, i_first, j_first
+
+      do b = 1, size(bases)
+         call shape_2d(point, h, bases(b), n, shp, dshp)
+         call shape_functions(point(1), 0.0_wp, h, n_row, bases(b), n, i_first, unused, unused_2)
+         call shape_functions(point(2), 0.0_wp, h, n_row, bases(b), n, j_first, unused, unused_2)
+         call node_numbers(n, i_first, j_first, n_row, node)
+         mean = 0.0_wp
+         do a = 1, n**2
+            mean = mean + shp(a)*h*[real(modulo(node(a) - 1, n_row), wp), real((node(a) - 1)/n_row, wp)]
+         end do
+         write(error_unit, '(a, i0, a, 2f8.4, a, 2f8.4)') "       ", n**2, " nodes, mean position: got ", mean, "  expected ", point
+         call check(error, all(abs(mean - point) < tol), "the node numbers do not belong to the weights")
+         if (allocated(error)) return
+      end do
+   end subroutine test_node_positions
 
    subroutine shape_2d(point, h, basis, n, shp, dshp)
       !! The way the solver will use it: the 1D functions once per direction, then combine. Grid from (0, 0), 5 x 5 nodes.

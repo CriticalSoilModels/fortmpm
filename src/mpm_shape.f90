@@ -9,7 +9,7 @@ module mod_mpm_shape
    use mod_mpm_status, only: stop_program
    implicit none
    private
-   public :: linear_shape_functions, quadratic_shape_functions, shape_functions, combine_shape_functions, is_inside
+   public :: linear_shape_functions, quadratic_shape_functions, shape_functions, combine_shape_functions, node_numbers, is_inside
 
 contains
 
@@ -130,6 +130,30 @@ contains
          end do
       end do
    end subroutine combine_shape_functions
+
+   pure subroutine node_numbers(n, i_first, j_first, n_row, node)
+      !! Numbers of the nodes a point feels on a 2D grid, in the same order as combine_shape_functions: node(a) is the
+      !! node that shp(a) and dshp(:, a) belong to. Nodes are numbered from 1, left to right, row by row from the bottom.
+      !! Only entries 1:n**2 are used, the rest are 0.
+      integer, intent(in)  :: n                 !! nodes the point feels in each direction
+      integer, intent(in)  :: i_first           !! column of the bottom left one, the first column is 1
+      integer, intent(in)  :: j_first           !! row of the bottom left one, the first row is 1
+      integer, intent(in)  :: n_row             !! nodes in one row of the grid
+      integer, intent(out) :: node(MAX_SHP**2)  !! node numbers
+
+      integer :: i, j         ! column and row among the nodes the point feels, both start at 1
+      integer :: a            ! number of the node among those the point feels
+
+      node = 0
+
+      a = 0
+      do j = 1, n
+         do i = 1, n
+            a = a + 1
+            node(a) = (j_first + j - 2) * n_row + i_first + (i - 1)
+         end do
+      end do
+   end subroutine node_numbers
 
    pure logical function is_inside(xp, x0, h, nn)
       !! True if the point is on the grid, including exactly on the first or last node. False for NaN.
