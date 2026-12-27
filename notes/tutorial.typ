@@ -1280,3 +1280,12 @@ Set up (2026-12-26, by Claude): `grid_2d_t` and its `create_grid` in `mpm_model_
 - They add up to zero in each direction, because the gradients do (S10.2): stress inside the body cannot push the body as a whole.
 - In the code: `internal_force_2d` and `external_force_2d` in `mpm_force.f90` (typed by Claude). The four shape function calls are now one helper, `shape_functions_2d`, also used by P2G. All 99 tests pass with both compilers.
 - #insight A strong test: the sum of nodal force times node position equals $-sum_p V_p sigma_p$, component by component. It fails if a stress is paired with the wrong gradient.
+
+=== S10.8 Grid update and walls in 2D (2026-12-27, typed by Claude)
+
+#decided (user) Two kinds of wall, chosen for each side: _fixed_ (nothing moves, as if glued) and _roller_ (nothing goes through, but the soil slides along without friction). A side without a wall is open. For a penetrometer model: rollers on the sides, a fixed base.
+- `is_fixed(2, nn)` has one flag per direction at each node, set with `call set_wall(grid, "left", "roller")`.
+- `update_grid` is the 1D one, direction by direction: a node on a roller is held in the normal direction and free in the other.
+- *Ghosts of a roller.* The normal component is opposite to the mirror node's, as in 1D. The component along the wall is the _same_, so the soil slides. Mass always adds up.
+- *Corners* need no special case: the left and right ghosts are done first, for every row, ghost rows included, then the bottom and top ones. A corner ghost goes through both.
+- #insight A frictionless wall is a plane of symmetry. The main test uses this: soil in a quarter of the domain with two rollers against the full problem with the soil mirrored and no walls. Every shared node, ghosts included, must have the same velocity. In a mirror the shear stress changes sign, the normal stresses do not.

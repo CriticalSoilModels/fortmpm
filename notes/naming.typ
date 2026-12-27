@@ -61,7 +61,8 @@ All of these are applied in the code (2026-12-25).
   [`grid_mass`, `grid_mom`], [Nodal mass and momentum],
   [`grid_f_int`, `grid_f_ext`, `grid_f`], [Nodal force: internal, external, total],
   [`grid_acc`, `grid_vel`], [Nodal acceleration, and velocity at the end of the step],
-  [`is_fixed`], [True where a node is held still],
+  [`is_fixed`], [True where a node is held still; in 2D one flag per direction, `is_fixed(2, nn)`],
+  [`normal`], [In 2D: direction through the wall, 1 is $x$ and 2 is $y$],
   [`min_mass`], [Nodes at or below this mass count as empty],
   [`dt`, `flip_fraction`], [Time step; 0 is PIC and 1 is FLIP],
 )
