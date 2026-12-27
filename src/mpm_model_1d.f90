@@ -6,7 +6,7 @@ module mod_mpm_model_1d
    use mod_mpm_kinds, only: wp
    use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC
    use mod_mpm_status, only: mpm_status_t, MPM_OUTSIDE_GRID, input_error, particle_error, report
-   use mod_mpm_shape, only: is_inside
+   use mod_mpm_shape, only: ghost_layers, is_inside
    use mod_mpm_transfer, only: particles_to_grid
    use mod_mpm_force, only: internal_force, external_force
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
@@ -15,6 +15,10 @@ module mod_mpm_model_1d
    private
    public :: grid_1d_t, particles_1d_t
    public :: create_grid, create_particles, step_motion
+
+   interface create_grid   ! generic: the type of grid picks the 1D or the 2D version
+      module procedure create_grid_1d
+   end interface create_grid
 
    type :: grid_1d_t
       !! Uniform grid over the domain from x_min to x_max. Node j is at x_node_1 + (j - 1)*h, for j = 1, ..., nn.
@@ -58,9 +62,9 @@ module mod_mpm_model_1d
 
 contains
 
-   pure subroutine create_grid(grid, x_min, h, n_cells, basis, status)
+   pure subroutine create_grid_1d(grid, x_min, h, n_cells, basis, status)
       !! Domain of n_cells cells starting at x_min, with every node free and every field zero.
-      !! Adds the ghost nodes the basis needs outside it: this is the only place that decides how many.
+      !! Adds the ghost nodes the basis needs outside it.
       type(grid_1d_t), intent(out) :: grid
       real(wp), intent(in) :: x_min    !! left end of the domain
       real(wp), intent(in) :: h        !! node spacing
@@ -82,9 +86,7 @@ contains
       call report(problem, status)
       if (problem%failed()) return
 
-      ! Linear shape functions never reach past the domain. Quadratic ones reach one node.
-      n_ghost = 0
-      if (basis == BASIS_QUADRATIC) n_ghost = 1
+      n_ghost = ghost_layers(basis)
 
       grid%x_min    = x_min
       grid%x_max    = x_min + n_cells*h
@@ -112,7 +114,7 @@ contains
       allocate(grid%f(grid%nn), source = 0.0_wp)
       allocate(grid%acc(grid%nn), source = 0.0_wp)
       allocate(grid%vel(grid%nn), source = 0.0_wp)
-   end subroutine create_grid
+   end subroutine create_grid_1d
 
    pure subroutine create_particles(particles, x_left, length, np, rho, status)
       !! Fills the piece from x_left to x_left + length with np equal particles, each at the centre of its share.

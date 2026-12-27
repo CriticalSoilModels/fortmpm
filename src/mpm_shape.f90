@@ -10,6 +10,7 @@ module mod_mpm_shape
    implicit none
    private
    public :: linear_shape_functions, quadratic_shape_functions, shape_functions, combine_shape_functions, node_numbers, is_inside
+   public :: ghost_layers
 
 contains
 
@@ -155,6 +156,14 @@ contains
          end do
       end do
    end subroutine node_numbers
+
+   pure integer function ghost_layers(basis)
+      !! Ghost nodes a grid needs outside each end of the domain: how far the shape functions reach past a wall.
+      integer, intent(in) :: basis   !! BASIS_LINEAR or BASIS_QUADRATIC
+
+      ghost_layers = 0
+      if (basis == BASIS_QUADRATIC) ghost_layers = 1
+   end function ghost_layers
 
    elemental logical function is_inside(xp, x_min, x_max)
       !! True if the point is in the domain, including exactly on either end. False for NaN.
