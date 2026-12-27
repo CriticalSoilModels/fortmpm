@@ -1471,3 +1471,22 @@ The four 2D examples now write a GIF as well. In `soil_strip` the movement is dr
 - *Now:* $E = 2500$ kPa, no gravity. After 15 s 99 % of the energy is left and the furthest particle is at 1.29 radii, but the balls have slowed from 1.9 to 0.15 m/s. #insight A constant total energy does not show that a run is right: the motion went into vibration and noise.
 - #proposed *APIC next*, before axisymmetry: each particle also carries how the velocity varies around it. Test: the soft ball at 7.4 m/s, and the speed the ten balls keep. If balls are still crushed: a neo-Hookean model.
 - #question (open) If all particles of a ball have the same velocity, what is $B$ in APIC?
+
+=== S10.19 `reduce` with `do concurrent` (2026-12-27)
+
+- *Question (user):* can the last serial loops run in parallel with `reduce`? They are P2G, internal force and external force: particles share nodes, so two threads could add to the same entry. `reduce(+:mass, mom)` gives every thread its own grid and adds them up at the end.
+- It works in ifx 2026.3 and in our LFortran, and agrees with the serial loop to rounding (largest difference $1.3 dot 10^(-15)$).
+- Also tried: the three loops merged into one, so that the shape functions are computed once instead of three times.
+- Tried on a scratch copy, quadratic, plane strain, 102 400 particles, laptop with 12 cores. Best times in ms for P2G and both forces together:
+
+#table(columns: 5,
+  [], [*Now, three serial loops*], [*Merged, serial*], [*Merged, `reduce`, 4 threads*], [*Merged, `reduce`, 8 threads*],
+  [ifx], [9.8], [4.2], [2.6], [2.0],
+  [LFortran], [6.1], [3.2], [2.2], [1.9],
+)
+
+- #insight Merging the loops helps as much as the threads. With 14 threads `reduce` was slower than with 8.
+- At 8 threads with ifx the serial loops are 66 % of a step, at 1 thread 39 %.
+- The slowest of the others is the particle velocity (PIC and FLIP are computed in separate loops): 9.9 ms with ifx and 29 ms with LFortran on one thread.
+- Strips of the grid that share no nodes, in two passes, need no copies: 1.6 ms with ifx on 14 threads and the best for 490 000 particles, but no faster than one thread in LFortran. Not looked into.
+- #proposed Merge the loops and use `reduce` in `step_motion`, and keep the separate routines as the reference for the tests. Not done yet.
