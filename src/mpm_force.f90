@@ -37,7 +37,7 @@ contains
       
       grid_f_int = 0.0_wp
 
-      do p_i = 1, size(xp)
+      do concurrent (p_i = 1:size(xp)) local(n_id, n_id_right, n_shp, shp, dshp_by_dx) reduce(+: grid_f_int)
          call shape_functions(xp(p_i), x_node_1, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
          
          n_id_right = n_id + n_shp - 1
@@ -62,7 +62,7 @@ contains
 
       grid_f_ext = 0.0_wp
 
-      do p_i = 1, size(xp)
+      do concurrent (p_i = 1:size(xp)) local(n_id, n_id_right, n_shp, shp, dshp_by_dx) reduce(+: grid_f_ext)
          call shape_functions(xp(p_i), x_node_1, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
          
          n_id_right = n_id + n_shp - 1
@@ -94,7 +94,7 @@ contains
 
       grid_f_int = 0.0_wp
 
-      do p_i = 1, size(volp)
+      do concurrent (p_i = 1:size(volp)) local(a, n_node, node, shp, dshp) reduce(+: grid_f_int)
          call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
          do a = 1, n_node
@@ -125,7 +125,7 @@ contains
 
       grid_f_ext = 0.0_wp
 
-      do p_i = 1, size(fp, 2)
+      do concurrent (p_i = 1:size(fp, 2)) local(a, n_node, node, shp, dshp) reduce(+: grid_f_ext)
          call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
          do a = 1, n_node

@@ -9,4 +9,4 @@ export FPM_CXXFLAGS="-std=c++17 -fPIC $(pkg-config --cflags $QT) -I$CONDA_PREFIX
 export FPM_LDFLAGS="$FPM_LDFLAGS -L$libdir -Wl,-rpath,$libdir -Wl,-rpath-link,$libdir"
 # More threads make a model this small slower
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
-exec fpm "$@"
+exec ../scripts/fpm.sh "$@"

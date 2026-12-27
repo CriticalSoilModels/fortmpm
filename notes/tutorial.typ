@@ -1489,4 +1489,20 @@ The four 2D examples now write a GIF as well. In `soil_strip` the movement is dr
 - At 8 threads with ifx the serial loops are 66 % of a step, at 1 thread 39 %.
 - The slowest of the others is the particle velocity (PIC and FLIP are computed in separate loops): 9.9 ms with ifx and 29 ms with LFortran on one thread.
 - Strips of the grid that share no nodes, in two passes, need no copies: 1.6 ms with ifx on 14 threads and the best for 490 000 particles, but no faster than one thread in LFortran. Not looked into.
-- #proposed Merge the loops and use `reduce` in `step_motion`, and keep the separate routines as the reference for the tests. Not done yet.
+- #proposed Merge the loops. Left for the review of the kernels (user).
+
+*In the library (user's choice): the loops stay separate, each with `reduce`.* Also in 1D, since the rules are the same, and the check that no particle is outside the grid and `elastic_energy` run in parallel. The ghost node loops stay serial: at a corner one entry uses the result of an earlier one.
+
+Best time of a whole step, ifx, elastic, MUSL, in ms:
+
+#table(columns: 6,
+  [*Particles*], [*1 thread, before*], [*1 thread, now*], [*8 threads, before*], [*8 threads, now*], [*Gain at 8*],
+  [4 624], [1.74], [1.74], [1.17], [0.70], [1.7 x],
+  [40 000], [15.6], [15.8], [8.6], [5.3], [1.6 x],
+  [490 000], [195], [190], [111], [68], [1.6 x],
+  [3 240 000], [], [], [752], [460], [1.6 x],
+)
+
+- 8 threads are faster than 14 on this laptop.
+- Small models got slower, because starting the threads costs more than the work: the cantilever (512 particles) 2.4 to 2.8 s, the vibrating bar 0.3 to 0.4 s. The soil collapse gained 4 %.
+- #insight ifx puts each thread's grid on the stack. With the usual limit of 8 MB a program crashes between 130 000 and 260 000 nodes. The pixi tasks now lift the limit (`scripts/fpm.sh`). ifx's `-heap-arrays` did not help and made steps about a third slower.

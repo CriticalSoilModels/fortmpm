@@ -57,7 +57,7 @@ contains
       integer  :: p_i
 
       energy = 0.0_wp
-      do p_i = 1, size(vol)
+      do concurrent (p_i = 1:size(vol)) reduce(+: energy)
          energy = energy + vol(p_i)*((1 + poisson)*(sum(sig(1:3, p_i)**2) + 2*sum(sig(4:6, p_i)**2)) &
                                      - poisson*sum(sig(1:3, p_i))**2)/(2*young)
       end do

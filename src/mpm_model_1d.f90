@@ -244,10 +244,11 @@ contains
       !! True for every particle that is not in the domain.
       type(grid_1d_t),      intent(in) :: grid
       type(particles_1d_t), intent(in) :: particles
-      logical :: outside(particles%np)
+      logical, allocatable :: outside(:)   ! allocated, because many particles would not fit on the stack
       integer :: p_i
 
-      do p_i = 1, particles%np
+      allocate(outside(particles%np))
+      do concurrent (p_i = 1:particles%np)
          outside(p_i) = .not. is_inside(particles%x(p_i), grid%x_min, grid%x_max)
       end do
    end function is_outside

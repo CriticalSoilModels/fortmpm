@@ -36,27 +36,27 @@ notes = "typst compile --root . notes/fortmpm.typ"
 
 # LFortran, for larger models: its programs were the fastest, but see example-lfortran-fast
 [tasks.test-lfortran]
-cmd = "fpm test"
+cmd = "scripts/fpm.sh test"
 
 # Without --separate-compilation, LFortran compiles the whole library again for each of the programs in example/, at the link
 # step: a minute or more after every change. With it the build is short, and the programs run up to 40 % slower.
 [tasks.example-lfortran]
-cmd = "fpm run --profile release --example {{ name }}"
+cmd = "scripts/fpm.sh run --profile release --example {{ name }}"
 args = ["name"]
 env = { FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --strict-array-bounds-checking --openmp --separate-compilation" }
 
 # The fastest programs, but it takes minutes to build, without printing much. For long runs
 [tasks.example-lfortran-fast]
-cmd = "fpm run --profile release --example {{ name }}"
+cmd = "scripts/fpm.sh run --profile release --example {{ name }}"
 args = ["name"]
 
 # One thread for the tests: test-drive runs them in parallel, and with gfortran that crashed in 4 of 200 runs
 [tasks.test-gfortran]
-cmd = "fpm test --profile debug --runner 'env OMP_NUM_THREADS=1'"
+cmd = "scripts/fpm.sh test --profile debug --runner 'env OMP_NUM_THREADS=1'"
 env = { FPM_FC = "gfortran", FPM_FFLAGS = "-fopenmp" }
 
 [tasks.example-gfortran]
-cmd = "fpm run --profile release --example {{ name }}"
+cmd = "scripts/fpm.sh run --profile release --example {{ name }}"
 args = ["name"]
 env = { FPM_FC = "gfortran", FPM_FFLAGS = "-fopenmp" }
 
@@ -72,13 +72,13 @@ FPM_FFLAGS = "-qopenmp"
 FPM_LDFLAGS = "-Wl,-rpath,$CONDA_PREFIX/lib"
 
 [feature.ifx.tasks.test]
-cmd = "fpm test --profile release"
+cmd = "scripts/fpm.sh test --profile release"
 
 [feature.ifx.tasks.test-debug]
-cmd = "fpm test --profile debug"
+cmd = "scripts/fpm.sh test --profile debug"
 
 [feature.ifx.tasks.example]
-cmd = "fpm run --profile release --example {{ name }}"
+cmd = "scripts/fpm.sh run --profile release --example {{ name }}"
 args = ["name"]
 
 # The window for the cantilever, in gui/: Qt 6 and what is needed to compile qt-fortran's C++ part

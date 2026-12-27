@@ -34,8 +34,9 @@ contains
       grid_mass = 0.0_wp
       grid_mom  = 0.0_wp
 
-      do p_i = 1, size(mp)
-      
+      ! Particles share nodes. reduce gives each thread its own grid, and adds them up at the end
+      do concurrent (p_i = 1:size(mp)) local(n_id, n_id_right, n_shp, shp, dshp_by_dx) &
+         reduce(+: grid_mass, grid_mom)
          call shape_functions(xp(p_i), x_node_1, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
 
          n_id_right = n_id + n_shp - 1
@@ -71,8 +72,8 @@ contains
       grid_mass = 0.0_wp
       grid_mom  = 0.0_wp
 
-      ! Not do concurrent: particles share nodes, so two of them would add to the same entry at the same time
-      do p_i = 1, size(mp)
+      ! Particles share nodes. reduce gives each thread its own grid, and adds them up at the end
+      do concurrent (p_i = 1:size(mp)) local(a, n_node, node, shp, dshp) reduce(+: grid_mass, grid_mom)
          call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
          do a = 1, n_node
