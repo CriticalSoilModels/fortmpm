@@ -34,13 +34,15 @@ All of these are applied in the code (2026-12-25).
   [`p_i`], [Which particle, in a loop],
   [`n_i`], [Which node, in a loop over the whole grid],
   [`n_id`], [ID of the furthest left node a particle feels],
+  [`n_id_x`, `n_id_y`], [The same in 2D, one per direction: column and row of the bottom left node. `n_id_z` in 3D],
   [`n_id_right`], [ID of the furthest right node it feels, `n_id + n_shp - 1`],
   [`a`], [Which of those nodes, from 1 to `n_shp`, in a loop. It is node `n_id + a - 1`],
   [`n_shp`], [Number of nodes a particle feels: 2 linear, 3 quadratic],
   [`MAX_SHP`], [Largest `n_shp` of any basis; size of the local arrays],
-  [`nn`, `np`], [Number of nodes, number of particles],
-  [`n_cells`], [Number of cells],
-  [`N_GHOST`], [Ghost nodes outside each end of the grid: 1],
+  [`nn`, `np`], [Number of nodes, ghosts included; number of particles],
+  [`n_cells`], [Number of cells in the domain],
+  [`node_min`, `node_max`], [Nodes at the ends of the domain, in the grid type],
+  [`ghost`, `wall`, `mirror`], [Lists in the grid type: `ghost(k)` is behind `wall(k)` and mirrors `mirror(k)`],
 )
 
 == Grid and shape functions
@@ -48,9 +50,12 @@ All of these are applied in the code (2026-12-25).
 #table(
   columns: (1.4fr, 3.6fr),
   table.header([*Name*], [*Meaning*]),
-  [`x0`, `h`], [Position of node 1, node spacing],
+  [`x0`, `h`], [Position of node 1, a ghost if there are any; node spacing],
+  [`x_min`, `x_max`], [Ends of the domain, without ghosts],
   [`basis`], [Which shape functions to use, `BASIS_LINEAR` or `BASIS_QUADRATIC`. Always the argument after `nn`],
   [`shp`, `dshp_by_dx`], [Shape functions $N$ and their gradients],
+  [`shp_x`, `dshp_by_dx`, `shp_y`, `dshp_by_dy`], [In 2D: the 1D ones in each direction. `shp_z`, `dshp_by_dz` in 3D],
+  [`dshp`], [In 2D: gradients in all directions together, `dshp(1, a)` in $x$ and `dshp(2, a)` in $y$],
   [`r`], [Distance from the middle node to the particle, divided by `h`],
   [`grid_mass`, `grid_mom`], [Nodal mass and momentum],
   [`grid_f_int`, `grid_f_ext`, `grid_f`], [Nodal force: internal, external, total],
@@ -84,7 +89,7 @@ Inside the types the names have no prefix or suffix: `grid%mass`, `particles%x`,
 
 + *`epsp` against `eps_p`.* Ours was the total strain of a particle, theirs is the plastic strain. One underscore apart, and the compiler cannot notice a mix-up. The same for `depsp` and `deps_p`.
   #decided (2026-12-25, done) Drop the `p` from stress and strain: `sig`, `eps`, `deps`.
-+ *Constants.* Ours are lower case, CSM uses capitals and a group name (`INTEGRATION_EULER`). #decided (2026-12-25, done) `BASIS_LINEAR`, `BASIS_QUADRATIC`, `MAX_SHP`, `N_GHOST`, all in `src/mpm_constants.f90`.
++ *Constants.* Ours are lower case, CSM uses capitals and a group name (`INTEGRATION_EULER`). #decided (2026-12-25, done) `BASIS_LINEAR`, `BASIS_QUADRATIC`, `MAX_SHP`, all in `src/mpm_constants.f90`. (`N_GHOST` was removed on 2026-12-26.)
 + *Types.* CSM ends every type in `_t`. #decided (2026-12-25, done) `grid_1d_t`, `particles_1d_t`.
 + *`F` has three meanings:* yield function (CSM), deformation gradient, and force. #proposed Keep `F` for the yield function, write `def_grad`, and give a force a longer name such as `f_ext`.
 + *`p` has three meanings:* mean stress (CSM), pore pressure, and particle. #proposed `p` only for mean stress, `p_w` for pore pressure, `p_i` for the particle.

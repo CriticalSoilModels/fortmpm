@@ -102,15 +102,15 @@ contains
 
    end subroutine shape_functions
 
-   pure subroutine combine_shape_functions(n, shp_x, dshp_x, shp_y, dshp_y, shp, dshp)
+   pure subroutine combine_shape_functions(n, shp_x, dshp_by_dx, shp_y, dshp_by_dy, shp, dshp)
       !! 2D shape functions and gradients at one point, from the 1D ones in x and in y.
       !! Entry a runs over the nodes the point feels: left to right, then row by row from the bottom.
       !! Only entries 1:n**2 are used.
       integer,  intent(in)  :: n                    !! nodes the point feels in each direction (n_shp in 1D)
       real(wp), intent(in)  :: shp_x(MAX_SHP)       !! 1D shape functions in x
-      real(wp), intent(in)  :: dshp_x(MAX_SHP)      !! their gradients with respect to x
+      real(wp), intent(in)  :: dshp_by_dx(MAX_SHP)  !! their gradients with respect to x
       real(wp), intent(in)  :: shp_y(MAX_SHP)       !! 1D shape functions in y
-      real(wp), intent(in)  :: dshp_y(MAX_SHP)      !! their gradients with respect to y
+      real(wp), intent(in)  :: dshp_by_dy(MAX_SHP)  !! their gradients with respect to y
       real(wp), intent(out) :: shp(MAX_SHP**2)      !! 2D shape functions
       real(wp), intent(out) :: dshp(2, MAX_SHP**2)  !! their gradients: row 1 with respect to x, row 2 to y
 
@@ -125,19 +125,19 @@ contains
          do i = 1, n
             a = a + 1
             shp(a)     = shp_x(i)  * shp_y(j)
-            dshp(1, a) = dshp_x(i) * shp_y(j)
-            dshp(2, a) = dshp_y(j) * shp_x(i)
+            dshp(1, a) = dshp_by_dx(i) * shp_y(j)
+            dshp(2, a) = dshp_by_dy(j) * shp_x(i)
          end do
       end do
    end subroutine combine_shape_functions
 
-   pure subroutine node_numbers(n, i_first, j_first, n_row, node)
+   pure subroutine node_numbers(n, n_id_x, n_id_y, n_row, node)
       !! Numbers of the nodes a point feels on a 2D grid, in the same order as combine_shape_functions: node(a) is the
       !! node that shp(a) and dshp(:, a) belong to. Nodes are numbered from 1, left to right, row by row from the bottom.
       !! Only entries 1:n**2 are used, the rest are 0.
       integer, intent(in)  :: n                 !! nodes the point feels in each direction
-      integer, intent(in)  :: i_first           !! column of the bottom left one, the first column is 1
-      integer, intent(in)  :: j_first           !! row of the bottom left one, the first row is 1
+      integer, intent(in)  :: n_id_x            !! column of the bottom left one, the first column is 1
+      integer, intent(in)  :: n_id_y            !! row of the bottom left one, the first row is 1
       integer, intent(in)  :: n_row             !! nodes in one row of the grid
       integer, intent(out) :: node(MAX_SHP**2)  !! node numbers
 
@@ -150,7 +150,7 @@ contains
       do j = 1, n
          do i = 1, n
             a = a + 1
-            node(a) = (j_first + j - 2) * n_row + i_first + (i - 1)
+            node(a) = (n_id_y + j - 2) * n_row + n_id_x + (i - 1)
          end do
       end do
    end subroutine node_numbers

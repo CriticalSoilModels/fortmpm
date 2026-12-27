@@ -110,13 +110,13 @@ contains
       real(wp), parameter :: point(2) = [1.13_wp, 0.82_wp], h = 0.5_wp
       integer,  parameter :: n_row = 5
       real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), unused(MAX_SHP), unused_2(MAX_SHP), mean(2)
-      integer  :: node(MAX_SHP**2), a, b, n, i_first, j_first
+      integer  :: node(MAX_SHP**2), a, b, n, n_id_x, n_id_y
 
       do b = 1, size(bases)
          call shape_2d(point, h, bases(b), n, shp, dshp)
-         call shape_functions(point(1), 0.0_wp, h, n_row, bases(b), n, i_first, unused, unused_2)
-         call shape_functions(point(2), 0.0_wp, h, n_row, bases(b), n, j_first, unused, unused_2)
-         call node_numbers(n, i_first, j_first, n_row, node)
+         call shape_functions(point(1), 0.0_wp, h, n_row, bases(b), n, n_id_x, unused, unused_2)
+         call shape_functions(point(2), 0.0_wp, h, n_row, bases(b), n, n_id_y, unused, unused_2)
+         call node_numbers(n, n_id_x, n_id_y, n_row, node)
          mean = 0.0_wp
          do a = 1, n**2
             mean = mean + shp(a)*h*[real(modulo(node(a) - 1, n_row), wp), real((node(a) - 1)/n_row, wp)]
@@ -133,11 +133,11 @@ contains
       type(error_type), allocatable, intent(out) :: error
       integer, parameter :: expected(9) = [8, 9, 10, 15, 16, 17, 22, 23, 24]
       real(wp) :: unused(MAX_SHP), unused_2(MAX_SHP)
-      integer  :: node(MAX_SHP**2), n, i_first, j_first
+      integer  :: node(MAX_SHP**2), n, n_id_x, n_id_y
 
-      call shape_functions(0.25_wp, -1.0_wp, 1.0_wp, 7, BASIS_QUADRATIC, n, i_first, unused, unused_2)
-      call shape_functions(1.1_wp, -1.0_wp, 1.0_wp, 6, BASIS_QUADRATIC, n, j_first, unused, unused_2)
-      call node_numbers(n, i_first, j_first, 7, node)
+      call shape_functions(0.25_wp, -1.0_wp, 1.0_wp, 7, BASIS_QUADRATIC, n, n_id_x, unused, unused_2)
+      call shape_functions(1.1_wp, -1.0_wp, 1.0_wp, 6, BASIS_QUADRATIC, n, n_id_y, unused, unused_2)
+      call node_numbers(n, n_id_x, n_id_y, 7, node)
       write(error_unit, '(a, 9i4, a, 9i4)') "       got ", node(1:9), "  expected ", expected
       call check(error, all(node(1:9) == expected), "wrong node numbers next to the wall")
    end subroutine test_ghost_number
@@ -148,12 +148,12 @@ contains
       integer,  intent(in)  :: basis
       integer,  intent(out) :: n
       real(wp), intent(out) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
-      real(wp) :: shp_x(MAX_SHP), dshp_x(MAX_SHP), shp_y(MAX_SHP), dshp_y(MAX_SHP)
-      integer  :: i_first, j_first
+      real(wp) :: shp_x(MAX_SHP), dshp_by_dx(MAX_SHP), shp_y(MAX_SHP), dshp_by_dy(MAX_SHP)
+      integer  :: n_id_x, n_id_y
 
-      call shape_functions(point(1), 0.0_wp, h, 5, basis, n, i_first, shp_x, dshp_x)
-      call shape_functions(point(2), 0.0_wp, h, 5, basis, n, j_first, shp_y, dshp_y)
-      call combine_shape_functions(n, shp_x, dshp_x, shp_y, dshp_y, shp, dshp)
+      call shape_functions(point(1), 0.0_wp, h, 5, basis, n, n_id_x, shp_x, dshp_by_dx)
+      call shape_functions(point(2), 0.0_wp, h, 5, basis, n, n_id_y, shp_y, dshp_by_dy)
+      call combine_shape_functions(n, shp_x, dshp_by_dx, shp_y, dshp_by_dy, shp, dshp)
    end subroutine shape_2d
 
 end module test_shape_2d

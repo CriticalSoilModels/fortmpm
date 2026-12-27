@@ -1217,3 +1217,15 @@ $ M_(i j) = sum_p m_p N_i (x_p) N_j (x_p) quad "(consistent)", quad quad m_i = s
 *S10.5, answer given, correct* (user): `node(a) = (j_first + j - 2) * n_row + i_first + (i - 1)`.
 
 *Review.* Nothing to change. The grid row is `j_first + j - 1`, and the full rows below it are one fewer, hence the $-2$. All 86 tests pass with both compilers.
+
+=== Ghost nodes: one rule for 1D and 2D (2026-12-26)
+
+*Concern* (user). Adding `N_GHOST` in every future function is confusing and easy to forget. The grid should know its total number of nodes and its ghosts.
+- #decided (user) Whatever the rule is, it is the same in 1D and 2D.
+- #proposed Replaces the shift by the caller, above. `x0` is the outermost node, ghost included: one spacing `h` before the wall for quadratic. Ghosts are then ordinary nodes numbered from 1, and the shape functions return the right number without a shift. The grid type holds the total number of nodes, the positions of the walls, and a list of ghost and mirror node pairs.
+- *Question* (user). Does this remove the need to start the grid arrays at zero in the subroutines? _Yes._ They run from 1 to the total number of nodes. It also removes a trap: a dummy argument `mass(:)` always starts at 1, so today forgetting the bounds shifts every node by one without an error.
+- #proposed No ghosts for linear shape functions, which never need them. The `min` in `linear_shape_functions` then still puts a particle on the last wall in the last real cell.
+
+*Done* (2026-12-26, by Claude; the user agreed to the idea and did not need to write it). Both proposals above are now #decided and in the 1D code. `fold_ghosts` and `mirror_ghosts` loop over the lists of ghost, wall and mirror nodes, so they hold no row or column arithmetic.
+
+*Names* (user, 2026-12-26). #decided `i_first` and `j_first` are now `n_id_x` and `n_id_y`, and `dshp_x`, `dshp_y` are now `dshp_by_dx`, `dshp_by_dy`, with $z$ the same way later. The entries above keep the old names.

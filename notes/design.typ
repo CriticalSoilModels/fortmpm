@@ -187,16 +187,20 @@ recommendation and becomes decided once it is agreed or implemented.
   - *In 2D and 3D:* call the same 1D routine once per direction and multiply, $N = N_x N_y N_z$. Store only the 1D values (3 directions, `max_shp` each), not all the products. Quadratic: 9 nodes per
     particle in 2D, 27 in 3D, against 4 and 8 for linear. Loop over nodes rather than use `i:last`, since the nodes are no longer consecutive.
   - Limit: only for grids of rectangular cells. Triangles, CPDI and curved patches need another routine.
-- #decided (2026-12-25, user) *Ghost nodes on every side of every grid*, for any basis. In 2D and 3D we cannot control where the particles go. One layer is enough for linear, quadratic and cubic.
+- #decided (2026-12-26, user) *Ghosts are ordinary nodes, numbered from 1, by the same rule in 1D and 2D.* `x0` is the outermost node, `nn` counts every node, and grid arrays run from 1 to `nn`. The grid type holds the domain (`x_min`, `x_max`, `node_min`, `node_max`) and lists of ghost, wall and mirror nodes. Done in 1D.
+  - Why: with the ghosts outside 1 to `nn`, every new routine has to remember them, and in 2D column 0 of a row gets the number of the last node of the row below.
+  - Models fix the wall with `grid%is_fixed(grid%node_min) = .true.`, not node 1.
+  - Only as many ghosts as the basis needs: none for linear, one for quadratic. `create_grid` decides.
+- #superseded (2026-12-26) (2026-12-25, user) *Ghost nodes on every side of every grid*, for any basis. In 2D and 3D we cannot control where the particles go. One layer is enough for linear, quadratic and cubic.
   - #proposed Every side has a boundary type: _fixed_ (every velocity component mirrored with opposite sign), _roller_ (only the normal component; the tangential one is mirrored with the same sign) or
     _open_ (no condition; particles that leave are switched off). In 1D fixed and roller are the same.
   - #superseded (2026-12-25, same day) `x0` as the position of the ghost node, with a separate start and end of the domain.
-  - #decided (2026-12-25, user's idea, done) *Grid arrays run from `1 - n_ghost` to `nn + n_ghost`.* Real nodes are 1 to `nn`, the ghosts are 0 and `nn + 1`, and `x0` is still the wall. So the shape functions, `is_inside` and the
+  - #superseded (2026-12-26) (2026-12-25, user's idea) *Grid arrays run from `1 - n_ghost` to `nn + n_ghost`.* Real nodes are 1 to `nn`, the ghosts are 0 and `nn + 1`, and `x0` is still the wall. So the shape functions, `is_inside` and the
     node numbers in models do not change: near the left wall `nint` already gives 0.
   - Trap: a dummy argument `grid_vel(:)` starts at 1 again inside the routine, whatever the caller used, and the compiler says nothing. Declare every grid array as `grid_vel(1-n_ghost:nn+n_ghost)`.
     Checked in a small program with LFortran and gfortran: both keep the bounds when declared, and both shift by one with `(:)`.
   - Ghost nodes give a particle near an edge all its nodes. They do not stop it from leaving: the boundary type decides what happens then.
-  - #decided (user) `N_GHOST` is one global constant, the most any basis needs, like `max_shp`. Set by the basis it would have to be passed to every routine, because the array bounds use it.
+  - #superseded (2026-12-26, the array bounds no longer use it) `N_GHOST` is one global constant, the most any basis needs, like `max_shp`. Set by the basis it would have to be passed to every routine, because the array bounds use it.
   - A B-spline of degree $k$ needs $floor(k \/ 2)$ ghost layers when the wall is on a node: linear 0, quadratic 1, cubic 1, quartic and quintic 2. So `n_ghost = 1` covers everything planned.
 - #question (user, 2026-12-25) *Do `fold_ghosts` and `mirror_ghosts` scale to 2D?* The rule does, the 1D code does not. #decided Write the 1D version now and return to it when 2D starts.
   - #proposed In 2D: one boundary type per side, and the same rule applied along each row of nodes on that side, separately for each velocity component. Doing $x$ and then $y$ takes care of the corners.
