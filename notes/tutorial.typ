@@ -1405,3 +1405,19 @@ The four 2D examples now write a GIF as well. In `soil_strip` the movement is dr
 
 - The checks differ, so this is not an even race: gfortran checks array bounds, ifx much more, flang nothing.
 - #insight ifx's debug build warns, with a call stack, each time it copies an array for a call. In the collapse that filled a log of 107 MB. Use it for the tests, not for long runs.
+
+=== S10.15 A window for the cantilever (2026-12-27)
+
+- #decided (user) *qt-fortran* (Jacob Williams) for windows. It is at an early stage, so it is pinned to one commit. `pixi run gui` starts the window; `pixi run test-gui` checks its model.
+- It is a separate project in `gui/`, so fortMPM does not need Qt. `gui/src/cantilever_model.f90` is the model with run-time numbers, `gui/app/cantilever_gui.f90` the window: cells in the height, particles per cell side, shape functions, Young's modulus and speed. A change of any but the speed starts again.
+- Checks: with the example's numbers the largest tip deflection is the example's, 232.121 mm, also after a restart. All 96 meshes the window offers run for five steps.
+
+=== S10.16 ParaView, result files and restarts (2026-12-27)
+
+*Questions (user):* What use is ParaView now? When do we start with restarts and writing files? HDF5?
+
+- *ParaView:* not needed for the present 2D examples; our plots and the window do that. It becomes useful when a run is saved: look at any variable afterwards without running again, and later 3D.
+- #proposed *When:* after the axisymmetric geometry, before contact and the PFFP. The examples take seconds, so a restart saves nothing yet. Result files first, restarts second.
+- #proposed *HDF5 for both.* Results in the VTKHDF layout, which is HDF5 that ParaView reads. Restarts in our own plain layout: time, step, grid settings, particles, and the state of the soil models, in full precision.
+- #proposed *Test of a restart:* a run stopped halfway and continued must give the same numbers as one that never stopped.
+- #todo Not tested: the installed ParaView is 5.11, probably too old for VTKHDF with time steps; and HDF5's Fortran modules only work with the compiler that built them, so with ifx we may have to call its C interface.

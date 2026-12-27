@@ -3,6 +3,7 @@
 #   pixi run test                    every test, with ifx, compiled for speed
 #   pixi run test-debug              the same with array and other checks: slower to run, finds more
 #   pixi run example soil_column     one of the programs in example/, compiled for speed
+#   pixi run gui                    a window for the cantilever: change the mesh and the particles while it runs
 #   pixi run notes                   notes/fortmpm.pdf
 #   pixi shell -e ifx                a shell with ifx, to use fpm directly; leave with: exit
 #
@@ -80,6 +81,19 @@ cmd = "fpm test --profile debug"
 cmd = "fpm run --profile release --example {{ name }}"
 args = ["name"]
 
+# The window for the cantilever, in gui/: Qt 6 and what is needed to compile qt-fortran's C++ part
+[feature.gui.dependencies]
+qt6-main = ">=6.11"
+cxx-compiler = "*"
+pkg-config = "*"
+libgl-devel = "*"
+
+[feature.gui.tasks.gui]
+cmd = "gui/run.sh run --profile release"
+
+[feature.gui.tasks.test-gui]
+cmd = "gui/run.sh test --profile release"
+
 # Only to compare speed. No tasks: see the notes for the flags it needs
 [feature.flang.dependencies]
 flang = "23.*"
@@ -88,3 +102,4 @@ flang-rt_linux-64 = "23.*"
 [environments]
 flang = ["flang"]
 ifx = ["ifx"]
+gui = ["ifx", "gui"]

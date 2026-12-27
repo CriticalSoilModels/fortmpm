@@ -52,6 +52,9 @@ pixi run example soil_collapse     # 2D: a block of soil slides out, with a GIF 
 pixi run example soil_column_mc    # the same with Mohr-Coulomb: does it yield? output/soil_column_mc/
 ```
 
+`pixi run gui` opens a window for the cantilever: change the mesh, the particles and the stiffness without recompiling. It is
+a separate project in `gui/`, so fortMPM itself does not need Qt.
+
 The examples are grouped by what they test. The names are enough to run them, without the folder.
 
 | Folder in `example/` | Tests | Programs |
@@ -59,7 +62,6 @@ The examples are grouped by what they test. The names are enough to run them, wi
 | `elastic_bar/` | time stepping, energy, particles crossing cells | `vibrating_bar`, `vibrating_bar_wrapped`, `large_bar`; in 2D `cantilever` |
 | `gravity/` | external force | `free_fall`, `soil_column`; in 2D `thrown_block`, `soil_strip` |
 | `soil_models/` | soil models from critical-soil-models in a moving column | `soil_column_mc`; in 2D `soil_collapse` |
-| `plotting/` | the plotting library | `demo` |
 
 The default compiler is ifx (Intel's licence applies); pixi downloads it. Other compilers: `test-lfortran`,
 `example-lfortran NAME`, `test-gfortran`, `example-gfortran NAME`. LFortran must be a development build newer than 0.71.0,
