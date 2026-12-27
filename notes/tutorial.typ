@@ -1244,4 +1244,14 @@ $ M_(i j) = sum_p m_p N_i (x_p) N_j (x_p) quad "(consistent)", quad quad m_i = s
 
 Set up (2026-12-26, by Claude): `grid_2d_t` and its `create_grid` in `mpm_model_2d.f90`, with tests.
 
-*Task* (open). Fill in the particle loop of `particles_to_grid_2d` in `mpm_transfer.f90`: the 1D shape functions once per direction, combine them, get the node numbers, then add the particle's share to each node. The tests are in `test_transfer_2d.f90`: the particle of S10.4 by hand, conservation, the centre of mass, and the sum of each column against the 1D version.
+*Task.* Fill in the particle loop of `particles_to_grid_2d` in `mpm_transfer.f90`: the 1D shape functions once per direction, combine them, get the node numbers, then add the particle's share to each node. The tests are in `test_transfer_2d.f90`: the particle of S10.4 by hand, conservation, the centre of mass, and the sum of each column against the 1D version.
+
+*Answer given, correct* (user, in words; Claude typed it): call the shape functions twice, with the $x$ and the $y$ values, combine them, get the node numbers, then update mass and momentum at `node(a)`. All 95 tests pass with both compilers.
+
+*Question* (user). Does `grid_mass(node(:))` update all the nodes at once? _Yes, it is a vector subscript_, but with `node(1:n_shp**2)`: the unused entries are 0. It needs every node to appear once, which holds for one particle. With a node twice, gfortran added both and LFortran only one (small test).
+
+*Idea* (user). Turn the loop into `do concurrent`.
+- The loop over nodes: safe, since they are all different, but there are only 4 or 9.
+- #confusion The loop over particles: not as it stands. Particles share nodes, so two threads add to the same entry and one is lost. Tested by adding 20 million ones to 4 entries: LFortran with threads kept about half. gfortran was right only because it uses one thread.
+- `do concurrent (...) reduce(+:grid_mass, grid_mom)` gives each thread its own copy and adds them up at the end. The same test was then right in both compilers.
+- #proposed Leave P2G serial until the 2D code works, then measure `reduce`. Grid to particles has no such problem: each particle writes only to itself.
