@@ -1317,3 +1317,16 @@ Set up (2026-12-26, by Claude): `grid_2d_t` and its `create_grid` in `mpm_model_
 - #todo The cutoff is an absolute mass, so its effect depends on the units and the particle size. Make it relative to the particle mass?
 
 #decided (2026-12-27, user) *Tests run with LFortran only*, no longer with gfortran as well. LFortran also runs `do concurrent` on threads, gfortran 15.2 does not. What we give up: gfortran checks that everything called inside `do concurrent` is `pure`, which LFortran accepts silently.
+
+=== S10.11 More 2D examples (2026-12-27, asked for by the user, typed by Claude)
+
+*Cantilever* (`example/elastic_bar/cantilever.f90`): 8 m by 1 m, held at the left, gravity switched on at once. Tests bending and shear.
+- Largest deflection of the tip 232.1 mm. Thin beam theory gives 228.9, and about 232.7 with shear added.
+- The largest deflection comes at 0.281 s with 4 cells in the height, 0.277 with 8, 0.276 with 16 (thin beam: 0.267). It converges; the rest is the difference between a thick and a thin beam.
+- The stress at the wall keeps growing with finer cells (6300, 7100, 8000 kPa): the outermost particles get closer to the surface, and the corner at a fixed wall is a stress concentration.
+
+*Soil strip*, now also with Mohr--Coulomb ($nu = 0.2$, first swing down): yields as in 1D, stress within $5 times 10^(-10)$ kPa, sideways to vertical stress 0.335 at the base ($K_a = 0.333$).
+
+*Soil collapse* (`example/soil_models/soil_collapse.f90`): half of a block 4 m wide and 2 m high, $phi = 30 degree$, $c = 0.5$ kPa, loses its side support. It slides out from 2.0 m to 4.4 m and stops within 2 s, over a core that does not move.
+- #insight At first 5% of the stress updates failed, nearly all of them at almost no pressure: soil that is pulled apart. Now a failed particle below 0.5 kPa is given zero stress, as if it came loose (2.2% of the updates). Another 0.2% fail at higher pressure and keep their old stress. This is only in the example, not in the library.
+- Not validated. The stress does not rotate with the soil yet, there is no tension cut-off, and the result was not compared with an experiment or a finer grid.

@@ -55,9 +55,9 @@ The examples are grouped by what they test. The names are enough to run them, wi
 
 | Folder in `example/` | Tests | Programs |
 |---|---|---|
-| `elastic_bar/` | time stepping, energy, particles crossing cells | `vibrating_bar`, `vibrating_bar_wrapped`, `large_bar` |
+| `elastic_bar/` | time stepping, energy, particles crossing cells | `vibrating_bar`, `vibrating_bar_wrapped`, `large_bar`; in 2D `cantilever` |
 | `gravity/` | external force | `free_fall`, `soil_column`; in 2D `thrown_block`, `soil_strip` |
-| `soil_models/` | soil models from critical-soil-models in a moving column | `soil_column_mc` |
+| `soil_models/` | soil models from critical-soil-models in a moving column | `soil_column_mc`; in 2D `soil_collapse` |
 | `plotting/` | the plotting library | `demo` |
 
 LFortran must be a development build newer than 0.71.0, in `~/opt/lfortran/current` or the folder in `LFORTRAN_HOME`.
