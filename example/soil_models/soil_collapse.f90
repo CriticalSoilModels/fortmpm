@@ -14,7 +14,7 @@ program soil_collapse
                       material_t, create_material, assign_particles, update_stress, mpm_status_t
    use critical_soil_models, only: mcss_model, integrator_params_t, INTEGRATION_EULER, CSM_OK
    use fplotlib, only: figure, scatter, plot, colorbar, subplot, subplots_adjust, xlabel, ylabel, title, xlim, ylim, &
-                       legend, savefig
+                       legend, savefig, clf, add_frame, save_animation
    implicit none
 
    ! Soil. Units: m, s, t, kN, kPa, per metre in z
@@ -39,6 +39,7 @@ program soil_collapse
    real(wp), parameter :: p_loose = 0.5_wp                        ! kPa: a failed particle below this pressure is loose
 
    integer,  parameter :: n_shots = 4                             ! pictures, start and end included
+   integer, parameter :: n_frames = 59                      ! pictures in the GIF after the first one
    character(*), parameter :: filename = "output/soil_collapse/soil_collapse.png"
 
    type(grid_2d_t)      :: grid
@@ -46,7 +47,9 @@ program soil_collapse
    type(material_t)     :: materials(1)
    type(mpm_status_t)   :: status
    real(wp), allocatable :: sig_v(:)                              ! vertical stress at the start
+   real(wp), allocatable :: x_frames(:,:,:)                       ! particle positions in every picture of the GIF
    real(wp) :: dt
+   integer  :: frame
    integer  :: n_steps, step
    integer, allocatable :: codes(:)                               ! of the stress update, one per particle
    integer  :: n_loose, n_failed                                  ! failed updates so far: loose soil, and any other
@@ -81,6 +84,9 @@ program soil_collapse
    n_loose  = 0
    n_failed = 0
    call show(1)
+   allocate(x_frames(2, soil%np, 0:n_frames))
+   x_frames(:, :, 0) = soil%x
+   frame = 1
 
    ! ---- Time loop ----------------------------------------------------------------------------
    do step = 1, n_steps
@@ -88,12 +94,17 @@ program soil_collapse
       call update_stress(materials, soil%deps, INTEGRATION_EULER, soil%sig, iparams, status, codes)
       if (status%failed()) call release_loose_soil()
       if (modulo(step*(n_shots - 1), n_steps) == 0) call show(step*(n_shots - 1)/n_steps + 1)
+      if (step == nint(real(frame, wp)*n_steps/n_frames)) then
+         x_frames(:, :, frame) = soil%x
+         frame = frame + 1
+      end if
    end do
 
    call savefig(filename)
    print '(a, f7.3, a, f7.3, a)', "stress updates of loose soil: ", 100*real(n_loose, wp)/(real(n_steps, wp)*soil%np), &
       " % of all, other failures: ", 100*real(n_failed, wp)/(real(n_steps, wp)*soil%np), " %"
    print '(a)', "Wrote "//filename
+   call make_animation()
 
 contains
 
@@ -135,5 +146,30 @@ contains
       write(label, '(a, f4.2, a)') "t = ", t, " s"
       call title(trim(label))
    end subroutine show
+
+   subroutine make_animation()
+      character(*), parameter :: gif = "output/soil_collapse/soil_collapse.gif"
+      character(40) :: label
+      integer :: f
+
+      call figure(figsize=[8.0_wp, 3.6_wp], dpi=90.0_wp)
+      do f = 0, n_frames
+         call clf()
+         call subplots_adjust(left=0.08_wp, right=0.97_wp, bottom=0.15_wp, top=0.9_wp)
+         call scatter(x_frames(1, :, f), x_frames(2, :, f), s=5.0_wp, cvals=norm2(x_frames(:, :, f) - soil%x_start, dim=1), &
+                      cmap="viridis", vmin=0.0_wp, vmax=2.0_wp)
+         call colorbar()
+         call plot([0.0_wp, half_width, half_width], [height, height, 0.0_wp], "k--", label="start")
+         call xlim(0.0_wp, domain(1))
+         call ylim(0.0_wp, domain(2))
+         call xlabel("x (m)")
+         call ylabel("y (m)")
+         write(label, '(a, f4.2, a)') "Distance moved (m), t = ", f*t_end/n_frames, " s"
+         call title(trim(label))
+         call add_frame()
+      end do
+      call save_animation(gif, fps=20.0_wp)
+      print '(a)', "Wrote "//gif
+   end subroutine make_animation
 
 end program soil_collapse

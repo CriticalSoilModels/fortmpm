@@ -48,6 +48,7 @@ pixi run test                      # LFortran, the compiler we use
 pixi run test-gfortran             # optional second opinion, with array checks
 pixi run example vibrating_bar     # writes a CSV and plots to output/vibrating_bar/
 pixi run example soil_column       # soil from critical-soil-models under its own weight, output/soil_column/
+pixi run example soil_collapse     # 2D: a block of soil slides out, with a GIF in output/soil_collapse/
 pixi run example soil_column_mc    # the same with Mohr-Coulomb: does it yield? output/soil_column_mc/
 ```
 

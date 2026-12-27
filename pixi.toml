@@ -3,6 +3,7 @@
 #   pixi run test                    every test, with LFortran
 #   pixi run test-gfortran           the same with gfortran and array checks, optional
 #   pixi run example soil_column     one of the programs in example/, compiled for speed
+#   pixi run example-fast NAME       the same, runs up to 40 % faster but takes minutes to build
 #   pixi run notes                   notes/fortmpm.pdf
 #   pixi shell                       a shell with all of it, to use fpm directly; leave with: exit
 #
@@ -31,8 +32,19 @@ LFORTRAN_LINKER = "gcc"
 
 [tasks]
 test = "fpm test"
-example = { cmd = "fpm run --profile release --example {{ name }}", args = ["name"] }
 notes = "typst compile --root . notes/fortmpm.typ"
+
+# Without --separate-compilation, LFortran compiles the whole library again for each of the programs in example/, at the link
+# step: a minute or more after every change. With it the build is short, and the programs run up to 40 % slower.
+[tasks.example]
+cmd = "fpm run --profile release --example {{ name }}"
+args = ["name"]
+env = { FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --strict-array-bounds-checking --openmp --separate-compilation" }
+
+# The fastest programs, but it takes minutes to build, without printing much. For long runs
+[tasks.example-fast]
+cmd = "fpm run --profile release --example {{ name }}"
+args = ["name"]
 
 # One thread for the tests: test-drive runs them in parallel, and with gfortran that crashed in 4 of 200 runs
 [tasks.test-gfortran]
@@ -43,3 +55,16 @@ env = { FPM_FC = "gfortran", FPM_FFLAGS = "-fopenmp" }
 cmd = "fpm run --profile release --example {{ name }}"
 args = ["name"]
 env = { FPM_FC = "gfortran", FPM_FFLAGS = "-fopenmp" }
+
+# Two more compilers, to compare speed. Each has its own environment, so they do not touch the one above, and pixi only
+# downloads it when a task needs it. ifx is not open source: Intel's licence applies.
+[feature.flang.dependencies]
+flang = "23.*"
+flang-rt_linux-64 = "23.*"
+
+[feature.ifx.dependencies]
+ifx_linux-64 = "2026.*"
+
+[environments]
+flang = ["flang"]
+ifx = ["ifx"]

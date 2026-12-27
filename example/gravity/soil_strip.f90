@@ -13,7 +13,7 @@ program soil_strip
                       assign_particles, update_stress, mpm_status_t
    use critical_soil_models, only: linear_elastic_model, mcss_model, INTEGRATION_EULER
    use fplotlib, only: figure, plot, subplot, constrained_layout, xlabel, ylabel, title, plot_grid => grid, legend, savefig, &
-                       ylim
+                       xlim, ylim, clf, scatter, colorbar, subplots_adjust, add_frame, save_animation
    implicit none
 
    ! Soils. Units: m, s, t, kN, kPa, per metre in z
@@ -42,6 +42,15 @@ program soil_strip
    character(*), parameter :: filename = "output/soil_strip/base_stress.png"
    integer :: i_soil
 
+   ! For the GIFs: one per soil. The soil moves about 0.1 m in 10 m, so the movement is drawn larger.
+   integer,  parameter :: n_frames = 59               ! pictures after the first one
+   real(wp), parameter :: exaggerate = 10.0_wp
+   character(*), parameter :: gifs(n_soils) = [character(12) :: "elastic", "mohr_coulomb"]
+   real(wp) :: x_frames(2, n_row*n_cells*ppc, 0:n_frames, n_soils)    ! strip: positions, movement drawn larger
+   real(wp) :: sig_frames(n_row*n_cells*ppc, 0:n_frames, n_soils)     ! strip: vertical stress
+   real(wp) :: column_frames(n_cells*ppc, 0:n_frames, n_soils)        ! 1D column: stress
+   real(wp) :: y_start(n_cells*ppc), t_end(n_soils)
+
    call execute_command_line("mkdir -p output/soil_strip")
    call figure(figsize=[11.0_wp, 4.5_wp], dpi=100.0_wp)
    call constrained_layout()
@@ -50,6 +59,9 @@ program soil_strip
    end do
    call savefig(filename)
    print '(a)', "Wrote "//filename
+   do i_soil = 1, n_soils
+      call make_animation(i_soil)
+   end do
 
 contains
 
@@ -66,7 +78,7 @@ contains
       real(wp), allocatable :: time(:), sig_1d(:), sig_2d(:)   ! vertical stress of the lowest particle, every step
       real(wp) :: worst_sig, worst_u, worst_side               ! largest differences from 1D in the whole run
       real(wp) :: c, dt, ratio
-      integer  :: n_steps, step, n_failed, p_i, row
+      integer  :: n_steps, step, n_failed, p_i, row, frame
 
       c       = sqrt(modulus/rho)
       dt      = cfl*h/c
@@ -96,6 +108,10 @@ contains
       worst_u    = 0.0_wp
       worst_side = 0.0_wp
       n_failed   = 0
+      y_start       = column%x_start
+      t_end(i_soil) = n_steps*dt
+      frame = 0
+      call store_frame(i_soil, frame, strip, column)
 
       do step = 1, n_steps
          call step_motion(grid_1d, column, dt, scheme, flip_fraction)
@@ -107,6 +123,7 @@ contains
          time(step)   = step*dt
          sig_1d(step) = column%sig(1, 1)
          sig_2d(step) = strip%sig(2, 1)
+         if (step == nint(real(frame, wp)*n_steps/n_frames)) call store_frame(i_soil, frame, strip, column)
          do p_i = 1, strip%np
             row = (p_i - 1)/n_row + 1
             worst_sig  = max(worst_sig, abs(strip%sig(2, p_i) - column%sig(1, row)))
@@ -137,6 +154,59 @@ contains
       call legend(loc="upper right")
       call plot_grid(.true.)
    end subroutine run
+
+   subroutine store_frame(i_soil, frame, strip, column)
+      !! Keeps the state for picture number `frame` of the GIF, and moves on to the next number.
+      integer,              intent(in)    :: i_soil
+      integer,              intent(inout) :: frame
+      type(particles_2d_t), intent(in)    :: strip
+      type(particles_1d_t), intent(in)    :: column
+
+      x_frames(:, :, frame, i_soil)   = strip%x_start + exaggerate*(strip%x - strip%x_start)
+      sig_frames(:, frame, i_soil)    = strip%sig(2, :)
+      column_frames(:, frame, i_soil) = column%sig(1, :)
+      frame = frame + 1
+   end subroutine store_frame
+
+   subroutine make_animation(i_soil)
+      !! Left: the strip, coloured by vertical stress. Right: the same stress over the height, against the 1D column.
+      integer, intent(in) :: i_soil
+      character(60) :: label, filename
+      real(wp) :: lowest
+      integer  :: f, p_row
+
+      filename = "output/soil_strip/"//trim(gifs(i_soil))//".gif"
+      lowest   = minval(sig_frames(:, :, i_soil))
+      call figure(figsize=[7.0_wp, 4.5_wp], dpi=85.0_wp)
+      do f = 0, n_frames
+         call clf()
+         call subplots_adjust(left=0.09_wp, right=0.97_wp, bottom=0.13_wp, top=0.9_wp, wspace=0.35_wp)
+         call subplot(1, 2, 1)
+         call scatter(x_frames(1, :, f, i_soil), x_frames(2, :, f, i_soil), s=8.0_wp, cvals=sig_frames(:, f, i_soil), &
+                      cmap="viridis", vmin=lowest, vmax=0.0_wp)
+         call colorbar()
+         call xlim(0.0_wp, n_wide*h)
+         call ylim(0.0_wp, height + 2*h)
+         call xlabel("x (m)")
+         call ylabel("y (m)")
+         write(label, '(a, i0, a)') "2D strip, movement x ", nint(exaggerate), ", kPa"
+         call title(trim(label))
+
+         call subplot(1, 2, 2)
+         call plot(column_frames(:, f, i_soil), y_start, "k-", label="1D column")
+         call plot(sig_frames(:, f, i_soil), [(y_start((p_row - 1)/n_row + 1), p_row = 1, n_row*n_cells*ppc)], "bo", &
+                   markersize=3.0_wp, label="2D strip")
+         call xlim(1.1_wp*lowest, 0.1_wp*abs(lowest))
+         call ylim(0.0_wp, height + 2*h)
+         call xlabel("vertical stress (kPa)")
+         write(label, '(a, f5.3, a)') trim(names(i_soil))//", t = ", f*t_end(i_soil)/n_frames, " s"
+         call title(trim(label))
+         call legend(loc="upper left")
+         call add_frame()
+      end do
+      call save_animation(trim(filename), fps=15.0_wp)
+      print '(a)', "Wrote "//trim(filename)
+   end subroutine make_animation
 
    subroutine create_soil(i_soil, material)
       !! The same constrained modulus for both, so the same wave speed. Mohr-Coulomb without softening: residual = peak.

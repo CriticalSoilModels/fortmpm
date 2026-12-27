@@ -1330,3 +1330,25 @@ Set up (2026-12-26, by Claude): `grid_2d_t` and its `create_grid` in `mpm_model_
 *Soil collapse* (`example/soil_models/soil_collapse.f90`): half of a block 4 m wide and 2 m high, $phi = 30 degree$, $c = 0.5$ kPa, loses its side support. It slides out from 2.0 m to 4.4 m and stops within 2 s, over a core that does not move.
 - #insight At first 5% of the stress updates failed, nearly all of them at almost no pressure: soil that is pulled apart. Now a failed particle below 0.5 kPa is given zero stress, as if it came loose (2.2% of the updates). Another 0.2% fail at higher pressure and keep their old stress. This is only in the example, not in the library.
 - Not validated. The stress does not rotate with the soil yet, there is no tension cut-off, and the result was not compared with an experiment or a finer grid.
+
+=== S10.12 GIFs, and which compiler is fastest (2026-12-27)
+
+The four 2D examples now write a GIF as well. In `soil_strip` the movement is drawn 10 times larger.
+
+*Question* (user). LFortran, gfortran, flang or ifx: which is fastest? Release builds of everything; soil collapse, 2637 steps, 1600 particles; middle of three runs, on a laptop with 14 threads.
+
+#table(columns: 6,
+  [], [*Clean build*], [*1 thread*], [*4 threads*], [*14 threads*], [*Cantilever, 1 thread*],
+  [LFortran 0.71, default], [140 s], [12.9 s], [7.2 s], [5.9 s], [1.1 s],
+  [LFortran, `--separate-compilation`], [55 s], [22.4 s], [12.0 s], [8.4 s], [1.4 s],
+  [gfortran 15.2], [31 s], [21.2 s], [20.7 s], [18.4 s (one run)], [1.6 s],
+  [flang 23.1, `-O3`], [34 s], [21.4 s], [12.3 s], [9.6 s], [1.9 s],
+  [ifx 2026.3, `-O3`], [19 s], [19.6 s], [11.2 s], [8.5 s], [1.3 s],
+)
+
+- All five give the same result to the printed digits, apart from 1 to 3 failed stress updates in 92 000.
+- #insight By default LFortran leaves the compiling to the link step, and does the whole library again for every program: 11 programs, a minute each. That gives the fastest programs and the slowest build. After changing one example, a rebuild with `--separate-compilation` takes 1.3 s (gfortran 1.5 s).
+- #proposed `pixi run example` uses `--separate-compilation`; `pixi run example-fast` does not.
+- gfortran runs `do concurrent` on one thread, so more threads do not help it. The small cantilever (512 particles) gets slower with more threads in flang and ifx.
+- fpm passes no optimisation flags to flang: give `-O3` yourself, or it is about 17 times slower. flang also needs `--target=x86_64-unknown-linux-gnu`, `-fdo-concurrent-to-openmp=host` for threads, and the path to its runtime library.
+- flang and ifx have their own pixi environments (`-e flang`, `-e ifx`), and there are no tasks for them yet. The tests have not been run with them.
