@@ -1411,6 +1411,7 @@ The four 2D examples now write a GIF as well. In `soil_strip` the movement is dr
 - #decided (user) *qt-fortran* (Jacob Williams) for windows. It is at an early stage, so it is pinned to one commit. `pixi run gui` starts the window; `pixi run test-gui` checks its model.
 - It is a separate project in `gui/`, so fortMPM does not need Qt. `gui/src/cantilever_model.f90` is the model with run-time numbers, `gui/app/cantilever_gui.f90` the window: cells in the height, particles per cell side, shape functions, Young's modulus and speed. A change of any but the speed starts again.
 - Checks: with the example's numbers the largest tip deflection is the example's, 232.121 mm, also after a restart. All 96 meshes the window offers run for five steps.
+- *With LFortran* (user's request): `pixi run gui-lfortran`, with `--fast --fast-math` and no array checks. qt-fortran compiles with it too. Same tip deflection, 232.121 mm. The clean build took 74 s. The model check, three runs each: 1.6 to 1.9 s with LFortran, 1.7 to 2.1 s with ifx, so no clear difference.
 
 === S10.16 ParaView, result files and restarts (2026-12-27)
 

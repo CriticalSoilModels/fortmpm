@@ -94,6 +94,15 @@ cmd = "gui/run.sh run --profile release"
 [feature.gui.tasks.test-gui]
 cmd = "gui/run.sh test --profile release"
 
+# The same with LFortran, fast math and no array checks. Takes over a minute to build
+[feature.gui.tasks.gui-lfortran]
+cmd = "gui/run.sh run --profile release"
+env = { FPM_FC = "lfortran", FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --openmp --fast --fast-math" }
+
+[feature.gui.tasks.test-gui-lfortran]
+cmd = "gui/run.sh test --profile release"
+env = { FPM_FC = "lfortran", FPM_FFLAGS = "--realloc-lhs-arrays --legacy-array-sections --openmp --fast --fast-math" }
+
 # Only to compare speed. No tasks: see the notes for the flags it needs
 [feature.flang.dependencies]
 flang = "23.*"
