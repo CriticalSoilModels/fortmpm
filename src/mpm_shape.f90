@@ -10,7 +10,7 @@ module mod_mpm_shape
    implicit none
    private
    public :: linear_shape_functions, quadratic_shape_functions, shape_functions, combine_shape_functions, node_numbers, is_inside
-   public :: ghost_layers
+   public :: shape_functions_2d, ghost_layers
 
 contains
 
@@ -128,7 +128,7 @@ contains
             a = a + 1
             shp(a)     = shp_x(i)  * shp_y(j)
             dshp(1, a) = dshp_by_dx(i) * shp_y(j)
-            dshp(2, a) = dshp_by_dy(j) * shp_x(i)
+            dshp(2, a) = shp_x(i) * dshp_by_dy(j) 
          end do
       end do
    end subroutine combine_shape_functions
@@ -156,6 +156,31 @@ contains
          end do
       end do
    end subroutine node_numbers
+
+   pure subroutine shape_functions_2d(xp, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+      !! Everything a particle needs from a 2D grid: which nodes it feels, and their shape functions and gradients.
+      !! Only entries 1:n_node are used.
+      real(wp), intent(in)  :: xp(2)                !! position of the point
+      real(wp), intent(in)  :: x_node_1(2)          !! position of node 1
+      real(wp), intent(in)  :: h                    !! node spacing
+      integer,  intent(in)  :: n_x                  !! nodes in a row, ghosts included
+      integer,  intent(in)  :: n_y                  !! nodes in a column, ghosts included
+      integer,  intent(in)  :: basis                !! BASIS_LINEAR or BASIS_QUADRATIC
+      integer,  intent(out) :: n_node               !! number of nodes the point feels
+      integer,  intent(out) :: node(MAX_SHP**2)     !! their numbers
+      real(wp), intent(out) :: shp(MAX_SHP**2)      !! shape functions
+      real(wp), intent(out) :: dshp(2, MAX_SHP**2)  !! their gradients: row 1 with respect to x, row 2 to y
+
+      integer :: n_shp            ! nodes the point feels in each direction
+      integer :: n_id_x, n_id_y   ! column and row of the first one
+      real(wp), dimension(MAX_SHP) :: shp_x, dshp_by_dx, shp_y, dshp_by_dy
+
+      call shape_functions(xp(1), x_node_1(1), h, n_x, basis, n_shp, n_id_x, shp_x, dshp_by_dx)
+      call shape_functions(xp(2), x_node_1(2), h, n_y, basis, n_shp, n_id_y, shp_y, dshp_by_dy)
+      call combine_shape_functions(n_shp, shp_x, dshp_by_dx, shp_y, dshp_by_dy, shp, dshp)
+      call node_numbers(n_shp, n_id_x, n_id_y, n_x, node)
+      n_node = n_shp**2
+   end subroutine shape_functions_2d
 
    pure integer function ghost_layers(basis)
       !! Ghost nodes a grid needs outside each end of the domain: how far the shape functions reach past a wall.

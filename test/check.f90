@@ -8,6 +8,7 @@ program check
    use test_transfer, only: collect_transfer
    use test_transfer_2d, only: collect_transfer_2d
    use test_force, only: collect_force
+   use test_force_2d, only: collect_force_2d
    use test_grid, only: collect_grid
    use test_g2p, only: collect_g2p
    use test_particles, only: collect_particles
@@ -20,7 +21,7 @@ program check
    integer :: stat, is
 
    stat = 0
-   allocate(suites(13))
+   allocate(suites(14))
    suites(1) = new_testsuite("shape", collect_shape)
    suites(2) = new_testsuite("transfer", collect_transfer)
    suites(3) = new_testsuite("force", collect_force)
@@ -34,6 +35,7 @@ program check
    suites(11) = new_testsuite("shape_2d", collect_shape_2d)
    suites(12) = new_testsuite("model_2d", collect_model_2d)
    suites(13) = new_testsuite("transfer_2d", collect_transfer_2d)
+   suites(14) = new_testsuite("force_2d", collect_force_2d)
 
    do is = 1, size(suites)
       write(error_unit, '("# Testing: ", a)') suites(is)%name

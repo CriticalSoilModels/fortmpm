@@ -1255,3 +1255,28 @@ Set up (2026-12-26, by Claude): `grid_2d_t` and its `create_grid` in `mpm_model_
 - #confusion The loop over particles: not as it stands. Particles share nodes, so two threads add to the same entry and one is lost. Tested by adding 20 million ones to 4 entries: LFortran with threads kept about half. gfortran was right only because it uses one thread.
 - `do concurrent (...) reduce(+:grid_mass, grid_mom)` gives each thread its own copy and adds them up at the end. The same test was then right in both compilers.
 - #proposed Leave P2G serial until the 2D code works, then measure `reduce`. Grid to particles has no such problem: each particle writes only to itself.
+
+=== S10.7 Internal force in 2D
+
+*Task.* The particle of S10.2: node 1 has $partial N \/ partial x = -0.5$ and $partial N \/ partial y = -0.75$. Volume 1, stresses $sigma_(11) = 10$, $sigma_(22) = -20$, $sigma_(12) = 4$.
++ In 1D, $f_i = -V sigma_(11) partial N_i \/ partial x$. In 2D the force has an $x$ and a $y$ component. Write both. Which of the six stresses appear?
++ The force on node 1, in numbers.
++ What do the forces on the four nodes add up to, and why, without calculating all of them?
+
+#decided (2026-12-26, user) *2D means plane strain.* Nothing strains in $z$: $epsilon_(33) = epsilon_(13) = epsilon_(23) = 0$. The shears on the $z$ face, $sigma_(13)$ and $sigma_(23)$, are zero, and $sigma_(33)$ takes whatever value keeps $epsilon_(33)$ at zero.
+- In the code: `update_strain` leaves components 33, 13 and 23 of `deps` at zero and the soil model returns $sigma_(33)$. Nothing sets it by hand. The same as the 1D column, where $sigma_(22)$ and $sigma_(33)$ came out as $K_0 sigma_(11)$.
+- It is the total $epsilon_(33)$ that is zero. Once the soil yields, the elastic and plastic parts can each be non-zero and cancel, so $sigma_(33) = nu (sigma_(11) + sigma_(22))$ only holds while elastic (from zero stress).
+- Volumes and masses are per metre in $z$.
+- $sigma_(13) = sigma_(23) = 0$ needs a material that does not couple those shears to the in-plane strains, such as an isotropic one, and a start without them.
+
+*S10.7, answer given, part 1 for $x$, correct* (user): $f_x = -V (partial N \/ partial x sigma_(11) + partial N \/ partial y sigma_(12))$, with $sigma_(12) = sigma_(21)$. Still open: $f_y$, the numbers and the sum.
+
+*S10.7, answer given, the rest* (user): $f_y$ is "the same idea": the normal stress sits on the $y$ face, so it gets the $y$ derivative, and the shear on the $x$ face gets the $x$ derivative. _Correct:_ $f_y = -V (partial N \/ partial x sigma_(12) + partial N \/ partial y sigma_(22))$. The user skipped the numbers.
+
+"$sigma_(33)$ doesn't get mapped, since it'll be constant and updated in the stress integration." _Right that it is not mapped. The reason is different:_ it is not constant, it changes with every strain increment. It gives no force because it only pushes in $z$, and $partial N \/ partial z = 0$: the pushes on the two $z$ faces cancel.
+
+*Review.*
+- Forces on nodes 1 to 4: $f_x = 8, -4, 2, -6$ and $f_y = -13, -7, 17, 3$. The squeezed particle pushes the two nodes below it down and the two above it up.
+- They add up to zero in each direction, because the gradients do (S10.2): stress inside the body cannot push the body as a whole.
+- In the code: `internal_force_2d` and `external_force_2d` in `mpm_force.f90` (typed by Claude). The four shape function calls are now one helper, `shape_functions_2d`, also used by P2G. All 99 tests pass with both compilers.
+- #insight A strong test: the sum of nodal force times node position equals $-sum_p V_p sigma_p$, component by component. It fails if a stress is paired with the wrong gradient.

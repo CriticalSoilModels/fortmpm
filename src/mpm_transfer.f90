@@ -2,7 +2,7 @@
 module mod_mpm_transfer
    use mod_mpm_kinds, only: wp
    use mod_mpm_constants, only: MAX_SHP
-   use mod_mpm_shape, only: shape_functions, combine_shape_functions, node_numbers
+   use mod_mpm_shape, only: shape_functions, shape_functions_2d
    implicit none
    private
    public :: particles_to_grid
@@ -63,10 +63,8 @@ contains
       real(wp), intent(out) :: grid_mom(2, n_x*n_y)  !! nodal momentum
 
       ! Local variables
-      integer  :: p_i, a, n_shp
-      integer  :: n_id_x, n_id_y                                         ! column and row of the first node it feels
-      integer  :: node(MAX_SHP**2)                                       ! numbers of the nodes it feels
-      real(wp), dimension(MAX_SHP) :: shp_x, dshp_by_dx, shp_y, dshp_by_dy
+      integer  :: p_i, a, n_node
+      integer  :: node(MAX_SHP**2)   ! numbers of the nodes it feels
       real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
 
       ! Start from an empty grid every step
@@ -75,13 +73,9 @@ contains
 
       ! Not do concurrent: particles share nodes, so two of them would add to the same entry at the same time
       do p_i = 1, size(mp)
-         ! The 1D shape functions in each direction, then the 2D ones and the nodes they belong to
-         call shape_functions(xp(1, p_i), x_node_1(1), h, n_x, basis, n_shp, n_id_x, shp_x, dshp_by_dx)
-         call shape_functions(xp(2, p_i), x_node_1(2), h, n_y, basis, n_shp, n_id_y, shp_y, dshp_by_dy)
-         call combine_shape_functions(n_shp, shp_x, dshp_by_dx, shp_y, dshp_by_dy, shp, dshp)
-         call node_numbers(n_shp, n_id_x, n_id_y, n_x, node)
+         call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-         do a = 1, n_shp**2
+         do a = 1, n_node
             grid_mass(node(a))   = grid_mass(node(a))   + shp(a) * mp(p_i)
             grid_mom(:, node(a)) = grid_mom(:, node(a)) + shp(a) * mp(p_i) * vp(:, p_i)
          end do
