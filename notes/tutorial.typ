@@ -1384,3 +1384,24 @@ The four 2D examples now write a GIF as well. In `soil_strip` the movement is dr
 - In fortMPM `rotate_stress` is only the loop over the particles. One angle per particle picks 2D, three angles (about x, y and z) pick 3D.
 - Checked: 2D and 3D agree for random stresses and angles, $p$ and $q$ do not change, and 120° about the diagonal takes x to y, y to z and z to x. The examples give the same numbers as before the move.
 - fortMPM uses the folder `../csm-tensors`, instead of the older commit that critical-soil-models asks for.
+
+=== S10.14 Plotting library, printing, and ifx as the default (2026-12-27)
+
+- #decided (user) *ifx in release mode* for the examples and the tests: `pixi run test`, `pixi run example NAME`. It balances build time and speed best for now. LFortran may come back when the models get larger (`example-lfortran-fast`). Release mode does not check array bounds, so `pixi run test-debug` runs the same tests with ifx's checks.
+- #decided (user) *Plots, analysis and printing are part of fortMPM for now*, so that examples do not write them again. `mpm_analysis.f90` (energies, centre of mass, pictures for a GIF, CSV), `mpm_plot.f90` (`plot_history`, `plot_energy`, `draw_particles`, `animate_particles`), `mpm_print.f90` (`print_heading`, `print_result`, `print_columns`, `print_row`). The numerical modules do not use them.
+- `update_stress_elastic` is gone (user). The bars use the elastic model of critical-soil-models with $nu = 0$ and $G = E\/2$. The two bar CSVs are the same to every printed digit.
+- #decided (user) *Tension cut-off waits* for a separate sprint on the soil models.
+
+*Debug builds* (user's question). The same source and laptop as the table in S10.12; one run each, stopped at 60 s.
+
+#table(columns: 5,
+  [], [*Clean build*], [*Cantilever, 1 thread*], [*Collapse, 1 thread*], [*Collapse, 14 threads*],
+  [gfortran], [10 s], [5.9 s], [49 s], [49 s],
+  [LFortran], [13 s], [16.4 s], [> 60 s], [43 s],
+  [LFortran, `--separate-compilation`], [7 s], [16.1 s], [> 60 s], [45 s],
+  [flang, `-O0`], [20 s], [31.7 s], [> 60 s], [> 60 s],
+  [ifx, `-check all`], [7 s], [10.2 s], [> 60 s], [not measured],
+)
+
+- The checks differ, so this is not an even race: gfortran checks array bounds, ifx much more, flang nothing.
+- #insight ifx's debug build warns, with a call stack, each time it copies an array for a call. In the collapse that filled a log of 107 MB. Use it for the tests, not for long runs.

@@ -27,7 +27,7 @@ module mod_mpm_g2p
    end interface update_particle_velocity
 
    interface update_strain
-      module procedure update_strain_1d, update_strain_2d
+      module procedure update_strain_1d, update_strain_plane_strain
    end interface update_strain
 
    interface move_particles
@@ -252,7 +252,7 @@ contains
       vp = (1.0_wp - flip_fraction) * vp_pic + flip_fraction * vp_flip
    end subroutine update_particle_velocity_2d
 
-   pure subroutine update_strain_2d(xp, x_node_1, h, n_x, n_y, basis, grid_vel, dt, deps, eps, volp, domega)
+   pure subroutine update_strain_plane_strain(xp, x_node_1, h, n_x, n_y, basis, grid_vel, dt, deps, eps, volp, domega)
       !! Strain increment from the grid velocity, in plane strain:
       !!    deps_11 = dt sum_i dN_i/dx v_x,   deps_22 = dt sum_i dN_i/dy v_y,   deps_12 = dt sum_i (dN_i/dy v_x + dN_i/dx v_y)
       !! The shear is the engineering one, twice the tensor's. The soil models expect that, and then the sum of
@@ -295,7 +295,7 @@ contains
 
          volp(p_i) = volp(p_i) * (1.0_wp + deps(1, p_i) + deps(2, p_i))
       end do
-   end subroutine update_strain_2d
+   end subroutine update_strain_plane_strain
 
    pure subroutine move_particles_2d(x_node_1, h, n_x, n_y, basis, grid_vel, dt, xp)
       !! Moves each particle with the grid velocity at its position, x = x + dt sum_i N_i v_i.

@@ -1,9 +1,9 @@
-! Tests for the particle updates: strain and volume, position, and stress.
+! Tests for the particle updates: strain and volume, and position.
 ! Each test prints its inputs and what the code returned.
 module test_particles
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, update_strain, move_particles, update_stress_elastic
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, update_strain, move_particles
    use test_helpers, only: in_component_1
    implicit none
    private
@@ -16,7 +16,7 @@ contains
    subroutine collect_particles(testsuite)
       type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
-      allocate(testsuite(10))
+      allocate(testsuite(8))
       testsuite = [ &
          new_unittest("strain, one particle (S5.1)", test_strain_s51), &
          new_unittest("strain, rigid motion gives none", test_strain_rigid), &
@@ -24,8 +24,6 @@ contains
          new_unittest("strain adds to the old strain and volume", test_strain_accumulates), &
          new_unittest("move, one particle (S5.1)", test_move_s51), &
          new_unittest("move, rigid motion and stretch", test_move_fields), &
-         new_unittest("stress, elastic (S5.1)", test_stress_s51), &
-         new_unittest("stress, adds to the old stress", test_stress_accumulates), &
          new_unittest("strain, quadratic, one particle", test_strain_quadratic), &
          new_unittest("move, quadratic, one particle", test_move_quadratic)]
    end subroutine collect_particles
@@ -126,37 +124,6 @@ contains
       end do
       call check(error, all(abs(x - x_exact) < tol), "wrong position")
    end subroutine check_move
-
-   ! Stress
-
-   subroutine test_stress_s51(error)
-      type(error_type), allocatable, intent(out) :: error
-      call check_stress(error, deps=[0.2_wp], sig_old=[0.0_wp], sig_exact=[20.0_wp])
-   end subroutine test_stress_s51
-
-   subroutine test_stress_accumulates(error)
-      type(error_type), allocatable, intent(out) :: error
-      call check_stress(error, deps=[0.1_wp, -0.05_wp, 0.0_wp], sig_old=[5.0_wp, 5.0_wp, -3.0_wp], &
-                        sig_exact=[15.0_wp, 0.0_wp, -3.0_wp])
-   end subroutine test_stress_accumulates
-
-   subroutine check_stress(error, deps, sig_old, sig_exact)
-      type(error_type), allocatable, intent(out) :: error
-      real(wp), intent(in) :: deps(:), sig_old(:), sig_exact(:)
-      real(wp) :: sig(6, size(deps))
-      integer  :: p
-
-      ! 7 in the other stresses, which must stay as they are
-      sig = in_component_1(sig_old, 7.0_wp)
-      call update_stress_elastic(in_component_1(deps, 0.0_wp), 100.0_wp, sig)
-
-      write(error_unit, '(a)') "       young = 100                    sig: got  expected"
-      do p = 1, size(deps)
-         write(error_unit, '(a, i0, a, f6.3, a, f6.2, 2f10.4)') "       particle ", p, ": deps", deps(p), &
-            ", old sig", sig_old(p), sig(1, p), sig_exact(p)
-      end do
-      call check(error, all(abs(sig - in_component_1(sig_exact, 7.0_wp)) < 100*tol), "wrong stress")
-   end subroutine check_stress
 
    ! Quadratic, by hand: xp = 2.25, x_node_1 = 0, h = 1, dt = 0.1, nodal velocities 1, 2, 4, 8, 16. At nodes 2, 3 and 4 the
    ! gradients are -1/4, -1/2 and 3/4, so deps = 0.1*3.5; the velocity at the particle is 5.0625

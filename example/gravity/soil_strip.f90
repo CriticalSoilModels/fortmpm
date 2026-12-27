@@ -8,12 +8,14 @@
 !    Mohr-Coulomb   the first swing down, before the soil is pulled into tension (see soil_column_mc). With nu = 0.2 the
 !                   soil yields at nearly every depth, and sideways / vertical stress should be close to Ka
 program soil_strip
-   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, grid_2d_t, particles_2d_t, &
+   use fortmpm, only: print_heading, print_result, &
+                      wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, grid_2d_t, particles_2d_t, &
                       create_grid, set_wall, create_particles, step_motion, material_t, create_material, &
-                      assign_particles, update_stress, mpm_status_t
+                      assign_particles, update_stress, mpm_status_t, &
+                      frames_2d_t, create_frames, record_frame, draw_particles, make_folder
    use critical_soil_models, only: linear_elastic_model, mcss_model, INTEGRATION_EULER
    use fplotlib, only: figure, plot, subplot, constrained_layout, xlabel, ylabel, title, plot_grid => grid, legend, savefig, &
-                       xlim, ylim, clf, scatter, colorbar, subplots_adjust, add_frame, save_animation
+                       xlim, ylim, clf, subplots_adjust, add_frame, save_animation
    implicit none
 
    ! Soils. Units: m, s, t, kN, kPa, per metre in z
@@ -43,15 +45,12 @@ program soil_strip
    integer :: i_soil
 
    ! For the GIFs: one per soil. The soil moves about 0.1 m in 10 m, so the movement is drawn larger.
-   integer,  parameter :: n_frames = 59               ! pictures after the first one
    real(wp), parameter :: exaggerate = 10.0_wp
    character(*), parameter :: gifs(n_soils) = [character(12) :: "elastic", "mohr_coulomb"]
-   real(wp) :: x_frames(2, n_row*n_cells*ppc, 0:n_frames, n_soils)    ! strip: positions, movement drawn larger
-   real(wp) :: sig_frames(n_row*n_cells*ppc, 0:n_frames, n_soils)     ! strip: vertical stress
-   real(wp) :: column_frames(n_cells*ppc, 0:n_frames, n_soils)        ! 1D column: stress
-   real(wp) :: y_start(n_cells*ppc), t_end(n_soils)
+   type(frames_2d_t) :: strip_frames(n_soils)         ! 2D strip: positions, with the movement drawn larger, and vertical stress
+   type(frames_2d_t) :: column_frames(n_soils)        ! 1D column: starting height, and stress
 
-   call execute_command_line("mkdir -p output/soil_strip")
+   call make_folder(filename)
    call figure(figsize=[11.0_wp, 4.5_wp], dpi=100.0_wp)
    call constrained_layout()
    do i_soil = 1, n_soils
@@ -78,7 +77,7 @@ contains
       real(wp), allocatable :: time(:), sig_1d(:), sig_2d(:)   ! vertical stress of the lowest particle, every step
       real(wp) :: worst_sig, worst_u, worst_side               ! largest differences from 1D in the whole run
       real(wp) :: c, dt, ratio
-      integer  :: n_steps, step, n_failed, p_i, row, frame
+      integer  :: n_steps, step, n_failed, p_i, row
 
       c       = sqrt(modulus/rho)
       dt      = cfl*h/c
@@ -108,10 +107,11 @@ contains
       worst_u    = 0.0_wp
       worst_side = 0.0_wp
       n_failed   = 0
-      y_start       = column%x_start
-      t_end(i_soil) = n_steps*dt
-      frame = 0
-      call store_frame(i_soil, frame, strip, column)
+      call create_frames(strip_frames(i_soil), strip%np, n_steps)
+      call create_frames(column_frames(i_soil), column%np, n_steps)
+      call record_frame(strip_frames(i_soil), 0, 0.0_wp, strip%x_start + exaggerate*(strip%x - strip%x_start), &
+                        strip%sig(2, :))
+      call record_frame(column_frames(i_soil), 0, 0.0_wp, spread(column%x_start, 1, 2), column%sig(1, :))
 
       do step = 1, n_steps
          call step_motion(grid_1d, column, dt, scheme, flip_fraction)
@@ -123,7 +123,9 @@ contains
          time(step)   = step*dt
          sig_1d(step) = column%sig(1, 1)
          sig_2d(step) = strip%sig(2, 1)
-         if (step == nint(real(frame, wp)*n_steps/n_frames)) call store_frame(i_soil, frame, strip, column)
+         call record_frame(strip_frames(i_soil), step, time(step), strip%x_start + exaggerate*(strip%x - strip%x_start), &
+                           strip%sig(2, :))
+         call record_frame(column_frames(i_soil), step, time(step), spread(column%x_start, 1, 2), column%sig(1, :))
          do p_i = 1, strip%np
             row = (p_i - 1)/n_row + 1
             worst_sig  = max(worst_sig, abs(strip%sig(2, p_i) - column%sig(1, row)))
@@ -133,16 +135,17 @@ contains
       end do
       ratio = strip%sig(1, 1)/strip%sig(2, 1)
 
-      print '(a)', "---- "//trim(names(i_soil))//" ----"
-      print '(a, i0, a, i0, a, i0, a, i0)', "steps = ", n_steps, ", particles in 1D = ", column%np, ", in 2D = ", strip%np, &
-         ", failed stress updates = ", n_failed
-      print '(a, 2f11.4, a)', "largest compression at the base, 1D and 2D: ", minval(sig_1d), minval(sig_2d), " kPa"
-      print '(a)',            "largest difference from 1D, any particle at any time:"
-      print '(a, es10.2, a)', "   vertical stress          ", worst_sig, " kPa"
-      print '(a, es10.2, a)', "   vertical displacement    ", worst_u, " m"
-      print '(a, es10.2, a)', "sideways motion, should be 0", worst_side, " m"
-      print '(a, f7.4, a, f7.4, a, f7.4)', "sideways / vertical stress at the base, at the end:", ratio, &
-         "   elastic K0 = ", poisson(i_soil)/(1 - poisson(i_soil)), "   Ka = ", (1 - sin_phi)/(1 + sin_phi)
+      call print_heading("Soil strip against the 1D column, "//trim(names(i_soil)))
+      call print_result("steps", n_steps)
+      call print_result("particles in 1D", column%np)
+      call print_result("particles in 2D", strip%np)
+      call print_result("failed stress updates", n_failed)
+      call print_result("largest compression at the base, 1D and 2D", [minval(sig_1d), minval(sig_2d)], "kPa")
+      call print_result("largest difference in vertical stress", worst_sig, "kPa")
+      call print_result("largest difference in vertical displacement", worst_u, "m")
+      call print_result("largest sideways motion, should be 0", worst_side, "m")
+      call print_result("sideways / vertical stress at the base", ratio)
+      call print_result("  elastic K0, and Ka", [poisson(i_soil)/(1 - poisson(i_soil)), (1 - sin_phi)/(1 + sin_phi)])
 
       call subplot(1, n_soils, i_soil)
       call plot(time, sig_1d, "k-", label="1D column")
@@ -155,51 +158,34 @@ contains
       call plot_grid(.true.)
    end subroutine run
 
-   subroutine store_frame(i_soil, frame, strip, column)
-      !! Keeps the state for picture number `frame` of the GIF, and moves on to the next number.
-      integer,              intent(in)    :: i_soil
-      integer,              intent(inout) :: frame
-      type(particles_2d_t), intent(in)    :: strip
-      type(particles_1d_t), intent(in)    :: column
-
-      x_frames(:, :, frame, i_soil)   = strip%x_start + exaggerate*(strip%x - strip%x_start)
-      sig_frames(:, frame, i_soil)    = strip%sig(2, :)
-      column_frames(:, frame, i_soil) = column%sig(1, :)
-      frame = frame + 1
-   end subroutine store_frame
-
    subroutine make_animation(i_soil)
       !! Left: the strip, coloured by vertical stress. Right: the same stress over the height, against the 1D column.
       integer, intent(in) :: i_soil
       character(60) :: label, filename
-      real(wp) :: lowest
-      integer  :: f, p_row
+      real(wp) :: lowest, y_start(n_cells*ppc)
+      integer  :: f, p_i
 
       filename = "output/soil_strip/"//trim(gifs(i_soil))//".gif"
-      lowest   = minval(sig_frames(:, :, i_soil))
+      lowest   = minval(strip_frames(i_soil)%values)
       call figure(figsize=[7.0_wp, 4.5_wp], dpi=85.0_wp)
-      do f = 0, n_frames
+      do f = 0, strip_frames(i_soil)%n_frames
          call clf()
          call subplots_adjust(left=0.09_wp, right=0.97_wp, bottom=0.13_wp, top=0.9_wp, wspace=0.35_wp)
          call subplot(1, 2, 1)
-         call scatter(x_frames(1, :, f, i_soil), x_frames(2, :, f, i_soil), s=8.0_wp, cvals=sig_frames(:, f, i_soil), &
-                      cmap="viridis", vmin=lowest, vmax=0.0_wp)
-         call colorbar()
-         call xlim(0.0_wp, n_wide*h)
-         call ylim(0.0_wp, height + 2*h)
-         call xlabel("x (m)")
-         call ylabel("y (m)")
+         call draw_particles(strip_frames(i_soil)%x(:, :, f), [0.0_wp, 0.0_wp], [n_wide*h, height + 2*h], &
+                             strip_frames(i_soil)%values(:, f), lowest, 0.0_wp)
          write(label, '(a, i0, a)') "2D strip, movement x ", nint(exaggerate), ", kPa"
          call title(trim(label))
 
          call subplot(1, 2, 2)
-         call plot(column_frames(:, f, i_soil), y_start, "k-", label="1D column")
-         call plot(sig_frames(:, f, i_soil), [(y_start((p_row - 1)/n_row + 1), p_row = 1, n_row*n_cells*ppc)], "bo", &
+         y_start = column_frames(i_soil)%x(2, :, f)
+         call plot(column_frames(i_soil)%values(:, f), y_start, "k-", label="1D column")
+         call plot(strip_frames(i_soil)%values(:, f), [(y_start((p_i - 1)/n_row + 1), p_i = 1, n_row*n_cells*ppc)], "bo", &
                    markersize=3.0_wp, label="2D strip")
          call xlim(1.1_wp*lowest, 0.1_wp*abs(lowest))
          call ylim(0.0_wp, height + 2*h)
          call xlabel("vertical stress (kPa)")
-         write(label, '(a, f5.3, a)') trim(names(i_soil))//", t = ", f*t_end(i_soil)/n_frames, " s"
+         write(label, '(a, f5.3, a)') trim(names(i_soil))//", t = ", strip_frames(i_soil)%time(f), " s"
          call title(trim(label))
          call legend(loc="upper left")
          call add_frame()

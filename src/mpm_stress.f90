@@ -1,11 +1,11 @@
-! Stress update at the particles. Grid-free: it only sees the strain increment, like
-! integrate_stress(model, sig, deps, ...) in critical-soil-models, which will replace it.
+! Turning the stress of the particles with the material. New stress from strain comes from the soil models: see
+! update_stress in mpm_material.
 module mod_mpm_stress
    use mod_mpm_kinds, only: wp
    use mod_tensor_rotation, only: calc_rotation_matrix, calc_rotated_stress, calc_rotated_stress_2d
    implicit none
    private
-   public :: update_stress_elastic, rotate_stress
+   public :: rotate_stress
 
    ! Generic: domega(:), one angle per particle, picks the 2D version, and domega(3,:) the 3D one
 
@@ -14,16 +14,6 @@ module mod_mpm_stress
    end interface rotate_stress
 
 contains
-
-   pure subroutine update_stress_elastic(deps, young, sig)
-      !! Linear elastic 1D stress update, sig_11 = sig_11 + young deps_11.
-      !! Leaves the other five components alone: with one modulus the sideways stresses are not known.
-      real(wp), intent(in)    :: deps(:,:)  !! particle strain increments (6, np), tension positive
-      real(wp), intent(in)    :: young      !! Young's modulus
-      real(wp), intent(inout) :: sig(:,:)   !! particle stresses (6, np), tension positive
-
-      sig(1, :) = sig(1, :) + young * deps(1, :)
-   end subroutine update_stress_elastic
 
    pure subroutine rotate_stress_2d(domega, sig)
       !! Turns the stress of each particle with the material, in the x-y plane.

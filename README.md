@@ -44,8 +44,8 @@ end if
 and [csm-tensors](https://github.com/CriticalSoilModels/csm-tensors) must be in folders next to this one.
 
 ```sh
-pixi run test                      # LFortran, the compiler we use
-pixi run test-gfortran             # optional second opinion, with array checks
+pixi run test                      # with ifx, compiled for speed
+pixi run test-debug                # the same with array and other checks
 pixi run example vibrating_bar     # writes a CSV and plots to output/vibrating_bar/
 pixi run example soil_column       # soil from critical-soil-models under its own weight, output/soil_column/
 pixi run example soil_collapse     # 2D: a block of soil slides out, with a GIF in output/soil_collapse/
@@ -61,10 +61,11 @@ The examples are grouped by what they test. The names are enough to run them, wi
 | `soil_models/` | soil models from critical-soil-models in a moving column | `soil_column_mc`; in 2D `soil_collapse` |
 | `plotting/` | the plotting library | `demo` |
 
-LFortran must be a development build newer than 0.71.0, in `~/opt/lfortran/current` or the folder in `LFORTRAN_HOME`.
-Without it, use gfortran: `pixi run test-gfortran` and `pixi run example-gfortran NAME`.
+The default compiler is ifx (Intel's licence applies); pixi downloads it. Other compilers: `test-lfortran`,
+`example-lfortran NAME`, `test-gfortran`, `example-gfortran NAME`. LFortran must be a development build newer than 0.71.0,
+in `~/opt/lfortran/current` or the folder in `LFORTRAN_HOME`.
 
-The stress update is a `do concurrent` loop. LFortran runs it in parallel, and `OMP_NUM_THREADS` sets the number of
+The stress update is a `do concurrent` loop. ifx and LFortran run it in parallel, and `OMP_NUM_THREADS` sets the number of
 threads. gfortran 15.2 runs it on one thread.
 
 ## Notes

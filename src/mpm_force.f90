@@ -10,7 +10,7 @@ module mod_mpm_force
    ! Generic: xp(:) picks the 1D version, xp(:,:) the 2D one
 
    interface internal_force
-      module procedure internal_force_1d, internal_force_2d
+      module procedure internal_force_1d, internal_force_plane_strain
    end interface internal_force
 
    interface external_force
@@ -70,7 +70,7 @@ contains
       end do
    end subroutine external_force_1d
 
-   pure subroutine internal_force_2d(xp, volp, sig, x_node_1, h, n_x, n_y, basis, grid_f_int)
+   pure subroutine internal_force_plane_strain(xp, volp, sig, x_node_1, h, n_x, n_y, basis, grid_f_int)
       !! Force on the nodes from the stress in the particles, in plane strain. Each stress goes with the gradient in the
       !! direction its face points, and gives a force in the direction it pushes:
       !!    f_x = -sum_p V_p (dN/dx sig_11 + dN/dy sig_12)
@@ -104,7 +104,7 @@ contains
                                      - volp(p_i) * (dshp(1, a) * sig(4, p_i) + dshp(2, a) * sig(2, p_i))
          end do
       end do
-   end subroutine internal_force_2d
+   end subroutine internal_force_plane_strain
 
    pure subroutine external_force_2d(xp, fp, x_node_1, h, n_x, n_y, basis, grid_f_ext)
       !! Force on the nodes from the external forces on the particles: f_i = sum_p N_i(x_p) f_p.

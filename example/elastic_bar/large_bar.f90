@@ -6,8 +6,11 @@
 !
 ! The exact solution is for small strain. The largest strain is v0/c, so it is still close at v0 = 0.5 (5%).
 program large_bar
-   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, &
-                      update_stress_elastic
+   use fortmpm, only: print_heading, print_result, &
+                      wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, &
+                      material_t, create_material, assign_particles, update_stress, &
+                      kinetic_energy, plot_history
+   use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
    use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure, &
                        clf, axes, subplot2grid, subplots_adjust, vlines, add_rectangle, xlim, ylim, yticks, &
                        add_frame, save_animation
@@ -36,6 +39,7 @@ program large_bar
 
    type(grid_1d_t)      :: grid
    type(particles_1d_t) :: bar
+   type(material_t)     :: materials(1)
    integer, allocatable :: cell(:), cell_old(:)      ! the cell each particle is in, now and one step ago
 
    ! Results, one value per step
@@ -63,6 +67,9 @@ program large_bar
    grid%is_fixed(grid%node_min) = .true.
 
    call create_particles(bar, x_left=0.0_wp, length=bar_length, np=n_cells_bar*ppc, rho=rho)
+   ! Poisson's ratio 0, so that the bar follows Hooke's law with Young's modulus: G = young/2
+   call create_material(materials(1), linear_elastic_model(G=young/2, nu=0.0_wp))
+   call assign_particles(materials, bar%mat)
    bar%vel = v0*sin(pi*bar%x/(2*bar_length))
 
    allocate(cell(bar%np), cell_old(bar%np))
@@ -78,7 +85,7 @@ program large_bar
    do step = 1, n_steps
 
       call step_motion(grid, bar, dt, scheme, flip_fraction)
-      call update_stress_elastic(bar%deps, young, bar%sig)
+      call update_stress(materials, bar%deps, INTEGRATION_EULER, bar%sig)
       call record(step)
 
       cell = cell_of(bar%x)
@@ -92,13 +99,13 @@ program large_bar
    end do
 
    ! ---- Results ------------------------------------------------------------------------------
-   print '(a)',            "shape functions: "//basis_name
-   print '(a, f6.2, a, i0, a, i0)', "v0 =", v0, ", cells in the bar = ", n_cells_bar, ", steps = ", n_steps
-   print '(a, i0)',        "cell crossings:                             ", crossings(n_steps)
-   print '(a, f8.2, a)',   "largest tip error, of the amplitude:   ", &
-      100*maxval(abs(tip_disp - tip_exact))/(v0/omega), " %"
-   print '(a, f8.2, a)',   "largest change in total energy:        ", &
-      100*maxval(abs(energy - energy(0)))/energy(0), " %"
+   call print_heading("Large bar, "//basis_name)
+   call print_result("starting velocity v0", v0)
+   call print_result("cells in the bar", n_cells_bar)
+   call print_result("steps", n_steps)
+   call print_result("cell crossings", crossings(n_steps))
+   call print_result("largest tip error, of the amplitude", 100*maxval(abs(tip_disp - tip_exact))/(v0/omega), "%")
+   call print_result("largest change in total energy", 100*maxval(abs(energy - energy(0)))/energy(0), "%")
    call make_plots()
    call make_animation()
 
@@ -122,23 +129,13 @@ contains
       time(k)      = k*dt
       tip_disp(k)  = bar%x(bar%np) - bar%x_start(bar%np)
       tip_exact(k) = v0/omega*sin(pi*bar%x_start(bar%np)/(2*bar_length))*sin(omega*time(k))
-      energy(k)    = 0.5_wp*sum(bar%m*bar%vel**2) + 0.5_wp*sum(bar%vol*bar%sig(1, :)*bar%eps(1, :))
+      energy(k)    = kinetic_energy(bar%m, bar%vel) + 0.5_wp*sum(bar%vol*bar%sig(1, :)*bar%eps(1, :))
       x_history(:, k)   = bar%x(::stride)
       sig_history(:, k) = bar%sig(1, ::stride)
    end subroutine record
 
    subroutine make_plots()
-      call execute_command_line("mkdir -p "//folder)
-
-      call figure()
-      call plot(time, tip_exact, "k-", label="exact, small strain")
-      call plot(time, tip_disp, "b--", label="MPM")
-      call xlabel("time")
-      call ylabel("tip displacement")
-      call title("Tip of the bar")
-      call legend()
-      call plot_grid(.true.)
-      call savefig(folder//"tip.png")
+      call plot_history(folder//"tip.png", time, tip_disp, "tip displacement", "Tip of the bar", exact=tip_exact, x_label="time")
 
       ! Stress at the end of the run, against where each particle started
       call figure()
@@ -152,22 +149,12 @@ contains
       call plot_grid(.true.)
       call savefig(folder//"stress.png")
 
-      call figure()
-      call plot(time, 100*(energy/energy(0) - 1), "b-")
-      call xlabel("time")
-      call ylabel("change in total energy (%)")
-      call title("Energy error")
-      call plot_grid(.true.)
-      call savefig(folder//"energy.png")
+      print '(a)', "Wrote "//folder//"stress.png"
 
-      call figure()
-      call plot(time, real(crossings, wp), "b-")
-      call xlabel("time")
-      call ylabel("cell crossings so far")
-      call title("Cell crossings")
-      call plot_grid(.true.)
-      call savefig(folder//"crossings.png")
-      print '(a)', "Wrote tip.png, stress.png, energy.png and crossings.png to "//folder
+      call plot_history(folder//"energy.png", time, 100*(energy/energy(0) - 1), "change in total energy (%)", "Energy error", &
+                        x_label="time")
+      call plot_history(folder//"crossings.png", time, real(crossings, wp), "cell crossings so far", "Cell crossings", &
+                        x_label="time")
    end subroutine make_plots
 
    subroutine make_animation()

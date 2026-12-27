@@ -5,11 +5,12 @@
 !   x(t) = x(0) + vx t,   y(t) = y(0) + vy t - g t**2 / 2
 ! The move uses the velocity at the end of the step, so the MPM block ends up g t dt / 2 too low, as in free_fall.
 program thrown_block
-   use fortmpm, only: wp, BASIS_QUADRATIC, grid_2d_t, particles_2d_t, create_grid, create_particles, step_motion, &
-                      material_t, create_material, assign_particles, update_stress
+   use fortmpm, only: print_heading, print_result, &
+                      wp, BASIS_QUADRATIC, grid_2d_t, particles_2d_t, create_grid, create_particles, step_motion, &
+                      material_t, create_material, assign_particles, update_stress, &
+                      frames_2d_t, create_frames, record_frame, animate_particles, centre_of_mass, make_folder
    use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
-   use fplotlib, only: figure, plot, hlines, vlines, xlabel, ylabel, title, xlim, ylim, legend, savefig, clf, &
-                       add_frame, save_animation
+   use fplotlib, only: figure, plot, hlines, vlines, xlabel, ylabel, title, xlim, ylim, legend, savefig
    implicit none
 
    ! Material. Units: m, s, t, kN, kPa, per metre in z
@@ -30,7 +31,6 @@ program thrown_block
    real(wp), parameter :: flip_fraction = 1.0_wp            ! 0 = PIC, 1 = FLIP
 
    integer, parameter :: n_shots = 6                        ! pictures of the block, start and end included
-   integer, parameter :: n_frames = 59                      ! pictures in the GIF after the first one
 
    type(grid_2d_t)      :: grid
    type(particles_2d_t) :: block
@@ -39,10 +39,10 @@ program thrown_block
    ! Results
    real(wp), allocatable :: x_centre(:,:), x_exact(:,:)     ! centre of mass (2, step)
    real(wp), allocatable :: x_shots(:,:,:)                  ! particle positions in each picture
-   real(wp), allocatable :: x_frames(:,:,:)                 ! and in each picture of the GIF
+   type(frames_2d_t) :: frames                              ! the same for the GIF
 
    real(wp) :: dt, t
-   integer  :: n_steps, step, shot, frame
+   integer  :: n_steps, step, shot
 
    ! ---- Set up -------------------------------------------------------------------------------
    n_steps = ceiling(t_end/(cfl*h/sqrt(modulus/rho)))
@@ -58,9 +58,8 @@ program thrown_block
    call create_material(materials(1), linear_elastic_model(G=shear_modulus, nu=poisson))
    call assign_particles(materials, block%mat)
 
-   allocate(x_centre(2, 0:n_steps), x_exact(2, 0:n_steps), x_shots(2, block%np, n_shots), &
-            x_frames(2, block%np, 0:n_frames))
-   frame = 0
+   allocate(x_centre(2, 0:n_steps), x_exact(2, 0:n_steps), x_shots(2, block%np, n_shots))
+   call create_frames(frames, block%np, n_steps)
    call record(0)
 
    ! ---- Time loop ----------------------------------------------------------------------------
@@ -72,14 +71,18 @@ program thrown_block
 
    ! ---- Results ------------------------------------------------------------------------------
    t = n_steps*dt
-   print '(a, es10.3, a, i0, a, i0)', "dt =", dt, ", steps = ", n_steps, ", particles = ", block%np
-   print '(a, 2f10.5)',  "final centre, MPM:                  ", x_centre(:, n_steps)
-   print '(a, 2f10.5)',  "final centre, exact:                ", x_exact(:, n_steps)
-   print '(a, 2es12.4)', "error in y, and expected -g t dt/2: ", x_centre(2, n_steps) - x_exact(2, n_steps), -g*t*dt/2
-   print '(a, es12.4)',  "error in x, should be zero:         ", x_centre(1, n_steps) - x_exact(1, n_steps)
-   print '(a, es12.4)',  "largest strain, should be zero:     ", maxval(abs(block%eps))
+   call print_heading("Thrown block")
+   call print_result("time step", dt, "s")
+   call print_result("steps", n_steps)
+   call print_result("particles", block%np)
+   call print_result("final centre", x_centre(:, n_steps), "m", exact=x_exact(:, n_steps))
+   call print_result("error in x, should be zero", x_centre(1, n_steps) - x_exact(1, n_steps), "m")
+   call print_result("error in y", x_centre(2, n_steps) - x_exact(2, n_steps), "m")
+   call print_result("  expected, -g t dt/2", -g*t*dt/2, "m")
+   call print_result("largest strain, should be zero", maxval(abs(block%eps)))
    call make_plot()
-   call make_animation()
+   call animate_particles("output/thrown_block/thrown_block.gif", frames, grid%x_min, grid%x_max, "Thrown block", &
+                          with_values=.false., line=x_exact, line_label="centre, exact")
 
 contains
 
@@ -89,7 +92,7 @@ contains
       real(wp) :: t_k
 
       t_k = k*dt
-      x_centre(:, k) = matmul(block%x, block%m)/sum(block%m)
+      x_centre(:, k) = centre_of_mass(block%m, block%x)
       x_exact(:, k)  = corner + block_size/2 + v_start*t_k
       x_exact(2, k)  = x_exact(2, k) - g*t_k**2/2
 
@@ -97,10 +100,7 @@ contains
          shot = k*(n_shots - 1)/n_steps + 1
          x_shots(:, :, shot) = block%x
       end if
-      if (k == nint(real(frame, wp)*n_steps/n_frames)) then
-         x_frames(:, :, frame) = block%x
-         frame = frame + 1
-      end if
+      call record_frame(frames, k, t_k, block%x)
    end subroutine record
 
    subroutine make_plot()
@@ -108,7 +108,7 @@ contains
       character(*), parameter :: filename = "output/thrown_block/thrown_block.png"
       integer :: i, s
 
-      call execute_command_line("mkdir -p output/thrown_block")
+      call make_folder(filename)
       call figure(figsize=[9.0_wp, 4.6_wp], dpi=110.0_wp)
       call vlines([(i*h, i = 0, n_cells(1))], 0.0_wp, grid%x_max(2), color=gray, lw=0.6_wp)
       call hlines([(i*h, i = 0, n_cells(2))], 0.0_wp, grid%x_max(1), color=gray, lw=0.6_wp)
@@ -127,28 +127,5 @@ contains
       call savefig(filename)
       print '(a)', "Wrote "//filename
    end subroutine make_plot
-
-   subroutine make_animation()
-      character(*), parameter :: filename = "output/thrown_block/thrown_block.gif"
-      character(20) :: label
-      integer :: f
-
-      call figure(figsize=[8.0_wp, 3.6_wp], dpi=90.0_wp)
-      do f = 0, n_frames
-         call clf()
-         call plot(x_exact(1, :), x_exact(2, :), "k-", label="centre, exact")
-         call plot(x_frames(1, :, f), x_frames(2, :, f), "bo", markersize=3.0_wp, label="MPM particles")
-         call xlim(0.0_wp, grid%x_max(1))
-         call ylim(0.0_wp, grid%x_max(2))
-         call xlabel("x (m)")
-         call ylabel("y (m)")
-         write(label, '(a, f4.2, a)') "t = ", f*t_end/n_frames, " s"
-         call title(trim(label))
-         call legend(loc="upper right")
-         call add_frame()
-      end do
-      call save_animation(filename, fps=20.0_wp)
-      print '(a)', "Wrote "//filename
-   end subroutine make_animation
 
 end program thrown_block

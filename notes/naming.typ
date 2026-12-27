@@ -99,3 +99,5 @@ Inside the types the names have no prefix or suffix: `grid%mass`, `particles%x`,
   #proposed `GRAVITY` for gravity, `perm` for permeability, and no `H` or `K` in a routine that has `h` or `k`.
 
 No conflict: `sig`, `eps`, `deps`, the `_by_d` rule, the `mod_` prefix, `is_` for logicals, `wp`, and tension positive.
+
+- *2D* (user, 2026-12-27): names must leave room for axisymmetric problems. `_2d` is for code that works for any 2D problem; code that is only right in plane strain ends in `_plane_strain`. Not `_ps`, which could also mean plane stress. The axisymmetric versions will end in `_axisym` (#proposed).

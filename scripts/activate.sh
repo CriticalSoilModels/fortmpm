@@ -5,7 +5,7 @@ lfortran_home="${LFORTRAN_HOME:-$HOME/opt/lfortran/current}"
 if [ -x "$lfortran_home/bin/lfortran" ]; then
    export PATH="$lfortran_home/bin:$PATH"
 else
-   echo "fortMPM: no LFortran in $lfortran_home. Set LFORTRAN_HOME, or use: pixi run test-gfortran" >&2
+   echo "fortMPM: no LFortran in $lfortran_home. Only needed for the lfortran tasks. Set LFORTRAN_HOME" >&2
 fi
 unset lfortran_home
 

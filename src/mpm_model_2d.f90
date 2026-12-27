@@ -1,5 +1,8 @@
 ! Set-up and time step shared by every 2D model, in plane strain. The 1D counterpart is mpm_model_1d.f90, and the rules
 ! are the same.
+!
+! Names: _2d is for code that works for any 2D problem. Code that is only right in plane strain ends in _plane_strain:
+! create_particles, update_strain and internal_force. Not _ps, which could also mean plane stress.
 module mod_mpm_model_2d
    use mod_mpm_kinds, only: wp
    use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC
@@ -20,7 +23,7 @@ module mod_mpm_model_2d
    end interface create_grid
 
    interface create_particles
-      module procedure create_particles_2d
+      module procedure create_particles_plane_strain
    end interface create_particles
 
    interface step_motion
@@ -195,7 +198,7 @@ contains
       end do
    end subroutine set_wall
 
-   pure subroutine create_particles_2d(particles, x_min, length, np, rho, status)
+   pure subroutine create_particles_plane_strain(particles, x_min, length, np, rho, status)
       !! Fills a rectangle with np(1) by np(2) equal particles, each at the centre of its share. They are numbered left to
       !! right, row by row from the bottom. They start at rest, free of stress and with no external force: set
       !! particles%vel, particles%sig or particles%f_ext afterwards to change that.
@@ -243,7 +246,7 @@ contains
       allocate(particles%sig(6, n), source = 0.0_wp)
       allocate(particles%f_ext(2, n), source = 0.0_wp)
       allocate(particles%mat(n), source = 1)
-   end subroutine create_particles_2d
+   end subroutine create_particles_plane_strain
 
    pure subroutine step_motion_2d(grid, particles, dt, scheme, flip_fraction, status)
       !! One time step of everything except the soil model: velocities, strains, volumes and positions.

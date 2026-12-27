@@ -8,11 +8,12 @@
 !   w(t) = sum_n a_n (1 - cos(omega_n t)),   omega_n = (b_n/L)**2 sqrt(EI/m),   a_n = q p_n/(m omega_n**2)
 ! The first three modes are enough. Shear makes the real beam a little softer: q L**2/(2 k G H) more at rest, k = 5/6.
 program cantilever
-   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_2d_t, particles_2d_t, create_grid, set_wall, &
-                      create_particles, step_motion, material_t, create_material, assign_particles, update_stress
+   use fortmpm, only: print_heading, print_result, &
+                      wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_2d_t, particles_2d_t, create_grid, set_wall, &
+                      create_particles, step_motion, material_t, create_material, assign_particles, update_stress, &
+                      frames_2d_t, create_frames, record_frame, animate_particles, draw_particles, make_folder
    use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
-   use fplotlib, only: figure, plot, scatter, colorbar, subplot, subplots_adjust, xlabel, ylabel, title, &
-                       plot_grid => grid, legend, savefig, xlim, ylim, clf, add_frame, save_animation
+   use fplotlib, only: figure, plot, subplot, subplots_adjust, xlabel, ylabel, title, plot_grid => grid, legend, savefig
    implicit none
 
    ! Beam. Units: m, s, t, kN, kPa, per metre in z
@@ -27,6 +28,8 @@ program cantilever
    real(wp), parameter :: h = height/n_high
    real(wp), parameter :: bottom = 1.0_wp                   ! height of the beam's underside above the grid's edge
 
+   real(wp), parameter :: picture(2) = [length + 2*h, bottom + height + 2*h]   ! top right corner of the plots
+
    ! Time
    real(wp), parameter :: n_periods = 1.5_wp, cfl = 0.4_wp
    character(*), parameter :: scheme = "musl"               ! usl or musl
@@ -40,16 +43,14 @@ program cantilever
    real(wp), parameter :: rest_bending = q*length**4/(8*ei)
    real(wp), parameter :: rest_shear = q*length**2/(2*(5.0_wp/6.0_wp)*shear_modulus*height)
 
-   integer, parameter :: n_frames = 59                      ! pictures in the GIF after the first one
-
    type(grid_2d_t)      :: grid
    type(particles_2d_t) :: beam
    type(material_t)     :: materials(1)
    real(wp), allocatable :: time(:), tip(:), tip_exact(:)   ! downward deflection of the tip
    real(wp), allocatable :: x_low(:,:), sig_low(:)          ! the beam at its lowest: positions and stress along it
-   real(wp), allocatable :: x_frames(:,:,:), sig_frames(:,:)   ! the same in every picture of the GIF
+   type(frames_2d_t) :: frames                              ! the same in every picture of the GIF
    real(wp) :: omega(3), dt
-   integer  :: n_steps, step, first_low, frame
+   integer  :: n_steps, step, first_low
 
    ! ---- Set up -------------------------------------------------------------------------------
    omega   = (b/length)**2*sqrt(ei/m)
@@ -65,8 +66,7 @@ program cantilever
    call assign_particles(materials, beam%mat)
 
    allocate(time(0:n_steps), tip(0:n_steps), tip_exact(0:n_steps))
-   allocate(x_frames(2, beam%np, 0:n_frames), sig_frames(beam%np, 0:n_frames))
-   frame = 0
+   call create_frames(frames, beam%np, n_steps)
    call record(0)
 
    ! ---- Time loop ----------------------------------------------------------------------------
@@ -78,15 +78,18 @@ program cantilever
 
    ! ---- Results ------------------------------------------------------------------------------
    first_low = maxloc(tip(0:n_steps), dim=1) - 1
-   print '(a, i0, a, i0)', "steps = ", n_steps, ", particles = ", beam%np
-   print '(a, 2f9.3, a)', "largest deflection of the tip, MPM and thin beam: ", 1000*maxval(tip), 1000*maxval(tip_exact), " mm"
-   print '(a, f9.3, a)',  "  thin beam plus shear, about:                    ", &
-      1000*maxval(tip_exact)*(1 + rest_shear/rest_bending), " mm"
-   print '(a, 2f9.4, a)', "time of the largest deflection, MPM and thin beam:", time(first_low), &
-      time(maxloc(tip_exact(0:n_steps), dim=1) - 1), " s"
-   print '(a, 2f9.1, a)', "stress along the beam, largest pull and push:     ", maxval(sig_low), minval(sig_low), " kPa"
+   call print_heading("Cantilever, against a thin beam")
+   call print_result("steps", n_steps)
+   call print_result("particles", beam%np)
+   call print_result("largest deflection of the tip", 1000*maxval(tip), "mm", exact=1000*maxval(tip_exact))
+   call print_result("  thin beam plus shear, about", 1000*maxval(tip_exact)*(1 + rest_shear/rest_bending), "mm")
+   call print_result("time of the largest deflection", time(first_low), "s", &
+                     exact=time(maxloc(tip_exact(0:n_steps), dim=1) - 1))
+   call print_result("stress along the beam, largest pull and push", [maxval(sig_low), minval(sig_low)], "kPa")
    call make_plot()
-   call make_animation()
+   call animate_particles("output/cantilever/cantilever.gif", frames, [0.0_wp, 0.0_wp], picture, "Stress along the beam (kPa)", &
+                          vmin=-maxval(abs(frames%values)), vmax=maxval(abs(frames%values)), cmap="coolwarm", &
+                          marker_size=18.0_wp, fps=15.0_wp)
 
 contains
 
@@ -103,17 +106,13 @@ contains
          x_low   = beam%x
          sig_low = beam%sig(1, :)
       end if
-      if (k == nint(real(frame, wp)*n_steps/n_frames)) then
-         x_frames(:, :, frame) = beam%x
-         sig_frames(:, frame)  = beam%sig(1, :)
-         frame = frame + 1
-      end if
+      call record_frame(frames, k, time(k), beam%x, beam%sig(1, :))
    end subroutine record
 
    subroutine make_plot()
       character(*), parameter :: filename = "output/cantilever/cantilever.png"
 
-      call execute_command_line("mkdir -p output/cantilever")
+      call make_folder(filename)
       call figure(figsize=[9.0_wp, 7.0_wp], dpi=100.0_wp)
       call subplots_adjust(left=0.1_wp, right=0.95_wp, bottom=0.08_wp, top=0.95_wp, hspace=0.35_wp)
 
@@ -127,42 +126,11 @@ contains
       call plot_grid(.true.)
 
       call subplot(2, 1, 2)
-      call scatter(x_low(1, :), x_low(2, :), s=22.0_wp, cvals=sig_low, cmap="coolwarm", vmin=-maxval(abs(sig_low)), &
-                   vmax=maxval(abs(sig_low)))
-      call colorbar()
-      call xlim(0.0_wp, length + 2*h)
-      call ylim(0.0_wp, bottom + height + 2*h)
-      call xlabel("x (m)")
-      call ylabel("y (m)")
+      call draw_particles(x_low, [0.0_wp, 0.0_wp], picture, sig_low, -maxval(abs(sig_low)), maxval(abs(sig_low)), &
+                          "coolwarm", marker_size=22.0_wp)
       call title("At its lowest: stress along the beam (kPa), pull at the top and push at the bottom")
       call savefig(filename)
       print '(a)', "Wrote "//filename
    end subroutine make_plot
-
-   subroutine make_animation()
-      character(*), parameter :: filename = "output/cantilever/cantilever.gif"
-      character(60) :: label
-      real(wp) :: largest
-      integer  :: f
-
-      largest = maxval(abs(sig_frames))
-      call figure(figsize=[8.0_wp, 3.6_wp], dpi=90.0_wp)
-      do f = 0, n_frames
-         call clf()
-         call subplots_adjust(left=0.08_wp, right=0.97_wp, bottom=0.15_wp, top=0.9_wp)
-         call scatter(x_frames(1, :, f), x_frames(2, :, f), s=18.0_wp, cvals=sig_frames(:, f), cmap="coolwarm", &
-                      vmin=-largest, vmax=largest)
-         call colorbar()
-         call xlim(0.0_wp, length + 2*h)
-         call ylim(0.0_wp, bottom + height + 2*h)
-         call xlabel("x (m)")
-         call ylabel("y (m)")
-         write(label, '(a, f5.3, a)') "Stress along the beam (kPa), t = ", f*n_steps*dt/n_frames, " s"
-         call title(trim(label))
-         call add_frame()
-      end do
-      call save_animation(filename, fps=15.0_wp)
-      print '(a)', "Wrote "//filename
-   end subroutine make_animation
 
 end program cantilever

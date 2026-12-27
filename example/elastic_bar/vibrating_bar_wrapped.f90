@@ -7,9 +7,14 @@
 !   u(x, t) = (v0 / omega) sin(pi x / (2 L)) sin(omega t)
 ! The total energy, kinetic plus strain, should stay at its starting value.
 program vibrating_bar_wrapped
-   use fortmpm, only: wp, BASIS_LINEAR, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, update_stress_elastic
-   use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure
+   use fortmpm, only: print_heading, print_result, &
+                      wp, BASIS_LINEAR, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, &
+                      material_t, create_material, assign_particles, update_stress, &
+                      kinetic_energy, write_csv, plot_history, plot_energy
+   use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
    implicit none
+
+   character(*), parameter :: folder = "output/vibrating_bar_wrapped/"
 
    ! Material and bar
    real(wp), parameter :: pi = acos(-1.0_wp)
@@ -28,6 +33,7 @@ program vibrating_bar_wrapped
 
    type(grid_1d_t)      :: grid
    type(particles_1d_t) :: bar
+   type(material_t)     :: materials(1)
 
    ! Results, one value per step
    real(wp), allocatable :: time(:), tip_disp(:), tip_exact(:), kinetic(:), strain_energy(:)
@@ -47,27 +53,37 @@ program vibrating_bar_wrapped
    grid%is_fixed(grid%node_min) = .true.                         ! the node at x = 0, on the wall
 
    call create_particles(bar, x_left=0.0_wp, length=bar_length, np=n_cells_bar*ppc, rho=rho)
+   ! Poisson's ratio 0, so that the bar follows Hooke's law with Young's modulus: G = young/2
+   call create_material(materials(1), linear_elastic_model(G=young/2, nu=0.0_wp))
+   call assign_particles(materials, bar%mat)
    bar%vel = v0*sin(pi*bar%x/(2*bar_length))           ! first mode
 
    allocate(time(0:n_steps), tip_disp(0:n_steps), tip_exact(0:n_steps), &
             kinetic(0:n_steps), strain_energy(0:n_steps))
    call record(0)
 
-   print '(a, f8.4, a, es10.3, a, f8.4, a, i0)', "c =", c, ", dt =", dt, ", period =", period, ", steps = ", n_steps
-   print '(a, a, a, f5.2)', "scheme = ", scheme, ", flip_fraction =", flip_fraction
+   call print_heading("Vibrating bar, "//scheme)
+   call print_result("wave speed", c)
+   call print_result("time step", dt)
+   call print_result("period", period)
+   call print_result("steps", n_steps)
+   call print_result("FLIP fraction", flip_fraction)
 
    ! ---- Time loop ----------------------------------------------------------------------------
    do step = 1, n_steps
       call step_motion(grid, bar, dt, scheme, flip_fraction)
-      call update_stress_elastic(bar%deps, young, bar%sig)
+      call update_stress(materials, bar%deps, INTEGRATION_EULER, bar%sig)
       call record(step)
    end do
 
    ! ---- Results ------------------------------------------------------------------------------
-   print '(a, es10.3)', "largest relative change in total energy:", &
-      maxval(abs(kinetic + strain_energy - kinetic(0) - strain_energy(0)))/(kinetic(0) + strain_energy(0))
-   call write_csv()
-   call make_plots()
+   call print_result("largest relative change in total energy", &
+                     maxval(abs(kinetic + strain_energy - kinetic(0) - strain_energy(0)))/(kinetic(0) + strain_energy(0)))
+   call write_csv(folder//"vibrating_bar_wrapped.csv", "time,tip_disp,tip_exact,kinetic,strain_energy,total", &
+                  reshape([time, tip_disp, tip_exact, kinetic, strain_energy, kinetic + strain_energy], [n_steps + 1, 6]))
+   call plot_history(folder//"vibrating_bar_wrapped_tip.png", time, tip_disp, "tip displacement", "Vibrating bar, first mode", &
+                     exact=tip_exact, x_label="time")
+   call plot_energy(folder//"vibrating_bar_wrapped_energy.png", time, kinetic, strain_energy, x_label="time")
 
 contains
 
@@ -77,46 +93,8 @@ contains
       time(k)          = k*dt
       tip_disp(k)      = bar%x(bar%np) - bar%x_start(bar%np)
       tip_exact(k)     = v0/omega*sin(pi*bar%x_start(bar%np)/(2*bar_length))*sin(omega*time(k))
-      kinetic(k)       = 0.5_wp*sum(bar%m*bar%vel**2)
+      kinetic(k)       = kinetic_energy(bar%m, bar%vel)
       strain_energy(k) = 0.5_wp*sum(bar%vol*bar%sig(1, :)*bar%eps(1, :))
    end subroutine record
-
-   subroutine write_csv()
-      integer :: u, k
-      call execute_command_line("mkdir -p output/vibrating_bar_wrapped")
-      open(newunit=u, file="output/vibrating_bar_wrapped/vibrating_bar_wrapped.csv", status="replace", action="write")
-      write(u, '(a)') "time,tip_disp,tip_exact,kinetic,strain_energy,total"
-      do k = 0, n_steps
-         write(u, '(5(es16.8, ","), es16.8)') time(k), tip_disp(k), tip_exact(k), kinetic(k), strain_energy(k), &
-            kinetic(k) + strain_energy(k)
-      end do
-      close(u)
-      print '(a)', "Wrote output/vibrating_bar_wrapped/vibrating_bar_wrapped.csv"
-   end subroutine write_csv
-
-   subroutine make_plots()
-      call figure()
-      call plot(time, tip_exact, "k-", label="exact")
-      call plot(time, tip_disp, "b--", label="MPM")
-      call xlabel("time")
-      call ylabel("tip displacement")
-      call title("Vibrating bar, first mode")
-      call legend()
-      call plot_grid(.true.)
-      call savefig("output/vibrating_bar_wrapped/vibrating_bar_wrapped_tip.png")
-
-      call figure()
-      call plot(time, kinetic, "r-", label="kinetic")
-      call plot(time, strain_energy, "b-", label="strain")
-      call plot(time, kinetic + strain_energy, "k-", label="total")
-      call xlabel("time")
-      call ylabel("energy")
-      call title("Energy budget")
-      call legend()
-      call plot_grid(.true.)
-      call savefig("output/vibrating_bar_wrapped/vibrating_bar_wrapped_energy.png")
-      print '(a)', "Wrote output/vibrating_bar_wrapped/vibrating_bar_wrapped_tip.png", &
-         "Wrote output/vibrating_bar_wrapped/vibrating_bar_wrapped_energy.png"
-   end subroutine make_plots
 
 end program vibrating_bar_wrapped

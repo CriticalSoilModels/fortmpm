@@ -2,7 +2,9 @@
 module test_model_1d
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, &
-                      create_grid, create_particles, step_motion, update_stress_elastic
+                      create_grid, create_particles, step_motion, &
+                      material_t, create_material, assign_particles, update_stress
+   use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
    implicit none
    private
    public :: collect_model_1d
@@ -219,6 +221,7 @@ contains
       real(wp), parameter :: pi = acos(-1.0_wp), young = 100.0_wp, rho = 1.0_wp
       type(grid_1d_t)      :: grid
       type(particles_1d_t) :: bar
+      type(material_t) :: materials(1)
       integer, allocatable :: cell(:), cell_old(:)
       real(wp) :: h, c, omega, dt, x_tip, u_exact
       integer  :: step, n_steps
@@ -233,6 +236,9 @@ contains
       grid%is_fixed(grid%node_min) = .true.
       call create_particles(bar, x_left=0.0_wp, length=1.0_wp, np=2*n_cells_bar, rho=rho)
       bar%vel = v0*sin(pi*bar%x/2)
+      ! Poisson's ratio 0 and G = young/2: Hooke's law with Young's modulus
+      call create_material(materials(1), linear_elastic_model(G=young/2, nu=0.0_wp))
+      call assign_particles(materials, bar%mat)
       x_tip = bar%x_start(bar%np)
 
       tip_error   = 0
@@ -241,7 +247,7 @@ contains
       cell_old = floor(bar%x/h)
       do step = 1, n_steps
          call step_motion(grid, bar, dt, "musl", 1.0_wp)
-         call update_stress_elastic(bar%deps, young, bar%sig)
+         call update_stress(materials, bar%deps, INTEGRATION_EULER, bar%sig)
 
          u_exact   = v0/omega*sin(pi*x_tip/2)*sin(omega*step*dt)
          tip_error = max(tip_error, abs(bar%x(bar%np) - x_tip - u_exact)/(v0/omega))

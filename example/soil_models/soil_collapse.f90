@@ -9,11 +9,12 @@
 !      old stress. Here it is set to zero stress instead, as if it had come loose: see release_loose_soil
 ! So this shows that the pieces work together. It is not a validated result.
 program soil_collapse
-   use fortmpm, only: wp, BASIS_QUADRATIC, grid_2d_t, particles_2d_t, create_grid, set_wall, create_particles, step_motion, &
-                      material_t, create_material, assign_particles, update_stress, mpm_status_t
+   use fortmpm, only: print_heading, print_result, print_columns, print_row, &
+                      wp, BASIS_QUADRATIC, grid_2d_t, particles_2d_t, create_grid, set_wall, create_particles, step_motion, &
+                      material_t, create_material, assign_particles, update_stress, mpm_status_t, &
+                      frames_2d_t, create_frames, record_frame, animate_particles, draw_particles, make_folder
    use critical_soil_models, only: mcss_model, integrator_params_t, INTEGRATION_EULER, CSM_OK
-   use fplotlib, only: figure, scatter, plot, colorbar, subplot, subplots_adjust, xlabel, ylabel, title, xlim, ylim, &
-                       legend, savefig, clf, add_frame, save_animation
+   use fplotlib, only: figure, plot, subplot, subplots_adjust, title, savefig
    implicit none
 
    ! Soil. Units: m, s, t, kN, kPa, per metre in z
@@ -26,6 +27,7 @@ program soil_collapse
    ! Block and grid
    real(wp), parameter :: half_width = 2.0_wp, height = 2.0_wp
    real(wp), parameter :: domain(2) = [7.0_wp, 2.4_wp]
+   real(wp), parameter :: outline(2, 3) = reshape([0.0_wp, height, half_width, height, half_width, 0.0_wp], [2, 3])
    real(wp), parameter :: h = 0.1_wp
    integer,  parameter :: ppc = 2                                 ! particles per cell in each direction
 
@@ -38,7 +40,6 @@ program soil_collapse
    real(wp), parameter :: p_loose = 0.5_wp                        ! kPa: a failed particle below this pressure is loose
 
    integer,  parameter :: n_shots = 4                             ! pictures, start and end included
-   integer, parameter :: n_frames = 59                      ! pictures in the GIF after the first one
    character(*), parameter :: filename = "output/soil_collapse/soil_collapse.png"
 
    type(grid_2d_t)      :: grid
@@ -46,9 +47,8 @@ program soil_collapse
    type(material_t)     :: materials(1)
    type(mpm_status_t)   :: status
    real(wp), allocatable :: sig_v(:)                              ! vertical stress at the start
-   real(wp), allocatable :: x_frames(:,:,:)                       ! particle positions in every picture of the GIF
+   type(frames_2d_t) :: frames
    real(wp) :: dt
-   integer  :: frame
    integer  :: n_steps, step
    integer, allocatable :: codes(:)                               ! of the stress update, one per particle
    integer  :: n_loose, n_failed                                  ! failed updates so far: loose soil, and any other
@@ -74,18 +74,21 @@ program soil_collapse
                                                  phi_peak=phi, phi_res=phi, psi_peak=0.0_wp, psi_res=0.0_wp, factor=0.0_wp))
    call assign_particles(materials, soil%mat)
 
-   call execute_command_line("mkdir -p output/soil_collapse")
+   call make_folder(filename)
    call figure(figsize=[9.0_wp, 11.0_wp], dpi=90.0_wp)
    call subplots_adjust(left=0.08_wp, right=0.97_wp, bottom=0.05_wp, top=0.96_wp, hspace=0.35_wp)
-   print '(a, i0, a, i0, a, es9.2)', "steps = ", n_steps, ", particles = ", soil%np, ", dt = ", dt
-   print '(a)', "  time (s)   front (m)   top at the middle (m)   fastest particle (m/s)   loose so far   other failures"
+   call print_heading("Soil collapse")
+   call print_result("steps", n_steps)
+   call print_result("particles", soil%np)
+   call print_result("time step", dt, "s")
+   call print_columns([character(17) :: "time (s)", "front (m)", "top, middle (m)", "fastest (m/s)", "loose so far", &
+                                        "other failures"])
    allocate(codes(soil%np))
    n_loose  = 0
    n_failed = 0
    call show(1)
-   allocate(x_frames(2, soil%np, 0:n_frames))
-   x_frames(:, :, 0) = soil%x
-   frame = 1
+   call create_frames(frames, soil%np, n_steps)
+   call record_frame(frames, 0, 0.0_wp, soil%x, distance_moved())
 
    ! ---- Time loop ----------------------------------------------------------------------------
    do step = 1, n_steps
@@ -93,19 +96,24 @@ program soil_collapse
       call update_stress(materials, soil%deps, INTEGRATION_EULER, soil%sig, iparams, status, codes)
       if (status%failed()) call release_loose_soil()
       if (modulo(step*(n_shots - 1), n_steps) == 0) call show(step*(n_shots - 1)/n_steps + 1)
-      if (step == nint(real(frame, wp)*n_steps/n_frames)) then
-         x_frames(:, :, frame) = soil%x
-         frame = frame + 1
-      end if
+      call record_frame(frames, step, step*dt, soil%x, distance_moved())
    end do
 
    call savefig(filename)
-   print '(a, f7.3, a, f7.3, a)', "stress updates of loose soil: ", 100*real(n_loose, wp)/(real(n_steps, wp)*soil%np), &
-      " % of all, other failures: ", 100*real(n_failed, wp)/(real(n_steps, wp)*soil%np), " %"
+   call print_result("stress updates of loose soil, of all", 100*real(n_loose, wp)/(real(n_steps, wp)*soil%np), "%")
+   call print_result("other failed stress updates, of all", 100*real(n_failed, wp)/(real(n_steps, wp)*soil%np), "%")
    print '(a)', "Wrote "//filename
-   call make_animation()
+   call animate_particles("output/soil_collapse/soil_collapse.gif", frames, [0.0_wp, 0.0_wp], domain, "Distance moved (m)", &
+                          vmin=0.0_wp, vmax=2.0_wp, marker_size=5.0_wp, line=outline, line_label="start")
 
 contains
+
+   pure function distance_moved() result(moved)
+      !! How far each particle is from where it started.
+      real(wp) :: moved(soil%np)
+
+      moved = norm2(soil%x - soil%x_start, dim=1)
+   end function distance_moved
 
    subroutine release_loose_soil()
       !! A particle whose stress update failed at almost no pressure, or in tension, has come loose: zero stress.
@@ -126,49 +134,18 @@ contains
    subroutine show(shot)
       !! Prints the state, and draws it: the particles, coloured by how far they moved.
       integer, intent(in) :: shot
-      real(wp) :: moved(soil%np), t
+      real(wp) :: t
       character(40) :: label
 
       t     = (shot - 1)*t_end/(n_shots - 1)
-      moved = norm2(soil%x - soil%x_start, dim=1)
-      print '(f10.3, f12.3, f24.3, f25.3, i15, i17)', t, maxval(soil%x(1, :)), &
-         maxval(soil%x(2, :), mask=soil%x(1, :) < 2*h), maxval(norm2(soil%vel, dim=1)), n_loose, n_failed
+      call print_row([t, maxval(soil%x(1, :)), maxval(soil%x(2, :), mask=soil%x(1, :) < 2*h), &
+                      maxval(norm2(soil%vel, dim=1)), real(n_loose, wp), real(n_failed, wp)])
 
       call subplot(n_shots, 1, shot)
-      call scatter(soil%x(1, :), soil%x(2, :), s=5.0_wp, cvals=moved, cmap="viridis", vmin=0.0_wp, vmax=2.0_wp)
-      call colorbar(label="moved (m)")
-      call plot([0.0_wp, half_width, half_width], [height, height, 0.0_wp], "k--", label="start")
-      call xlim(0.0_wp, domain(1))
-      call ylim(0.0_wp, domain(2))
-      call ylabel("y (m)")
-      if (shot == n_shots) call xlabel("x (m)")
-      write(label, '(a, f4.2, a)') "t = ", t, " s"
+      call draw_particles(soil%x, [0.0_wp, 0.0_wp], domain, distance_moved(), 0.0_wp, 2.0_wp, marker_size=5.0_wp)
+      call plot(outline(1, :), outline(2, :), "k--")
+      write(label, '(a, f4.2, a)') "Distance moved (m), t = ", t, " s"
       call title(trim(label))
    end subroutine show
-
-   subroutine make_animation()
-      character(*), parameter :: gif = "output/soil_collapse/soil_collapse.gif"
-      character(40) :: label
-      integer :: f
-
-      call figure(figsize=[8.0_wp, 3.6_wp], dpi=90.0_wp)
-      do f = 0, n_frames
-         call clf()
-         call subplots_adjust(left=0.08_wp, right=0.97_wp, bottom=0.15_wp, top=0.9_wp)
-         call scatter(x_frames(1, :, f), x_frames(2, :, f), s=5.0_wp, cvals=norm2(x_frames(:, :, f) - soil%x_start, dim=1), &
-                      cmap="viridis", vmin=0.0_wp, vmax=2.0_wp)
-         call colorbar()
-         call plot([0.0_wp, half_width, half_width], [height, height, 0.0_wp], "k--", label="start")
-         call xlim(0.0_wp, domain(1))
-         call ylim(0.0_wp, domain(2))
-         call xlabel("x (m)")
-         call ylabel("y (m)")
-         write(label, '(a, f4.2, a)') "Distance moved (m), t = ", f*t_end/n_frames, " s"
-         call title(trim(label))
-         call add_frame()
-      end do
-      call save_animation(gif, fps=20.0_wp)
-      print '(a)', "Wrote "//gif
-   end subroutine make_animation
 
 end program soil_collapse

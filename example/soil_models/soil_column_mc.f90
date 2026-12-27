@@ -13,7 +13,8 @@
 !                   Near the top it is pulled into tension. The soil has no strength there and many stress updates
 !                   fail: those particles keep their old stress, so only trust the first swing down.
 program soil_column_mc
-   use fortmpm, only: wp, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, &
+   use fortmpm, only: print_heading, print_result, print_columns, print_row, &
+                      wp, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, &
                       material_t, create_material, assign_particles, update_stress, mpm_status_t
    use critical_soil_models, only: mcss_model, integrator_params_t, INTEGRATION_EULER
    use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure, subplot, constrained_layout, &
@@ -75,14 +76,17 @@ program soil_column_mc
    end do
 
    ! ---- Results ------------------------------------------------------------------------------
-   print '(a, a, a, i0)', "load = ", load, ", steps = ", n_steps
-   print '(a, f9.3, a)',  "vertical stress at rest, lowest particle: ", sig_static(1), " kPa"
-   print '(a)', "                                                 when the base is compressed most"
-   print '(a)', "   nu  largest compression  settlement   ratio at the base  elastic K0      Ka  yielded  failed updates"
+   call print_heading("Soil column with Mohr-Coulomb, load = "//load)
+   call print_result("steps", n_steps)
+   call print_result("vertical stress at rest, lowest particle", sig_static(1), "kPa")
+   call print_result("sideways / vertical stress if it yields, Ka", ka)
+   print '(a)', "When the base is compressed most:"
+   call print_columns([character(17) :: "Poisson's ratio", "stress (kPa)", "settlement (mm)", "ratio, base", "elastic K0", &
+                                        "yielded (%)", "failed updates"])
    do i_case = 1, n_cases
-      print '(f5.2, f17.3, a, f9.2, a, f20.4, 2f12.4, i5, a, i0, i12)', poisson(i_case), minval(sig_v(:, i_case)), " kPa", &
-         1000*settlement(i_case), " mm", ratio(1, i_case), k0_elastic(poisson(i_case)), ka, &
-         count(plastic(:, i_case) > 0.0_wp), " of ", np, n_failed(i_case)
+      call print_row([poisson(i_case), minval(sig_v(:, i_case)), 1000*settlement(i_case), ratio(1, i_case), &
+                      k0_elastic(poisson(i_case)), 100*real(count(plastic(:, i_case) > 0.0_wp), wp)/np, &
+                      real(n_failed(i_case), wp)])
    end do
    call make_plots()
 
@@ -132,8 +136,11 @@ contains
          call step_motion(grid, soil, dt, "musl", 1.0_wp)
          call update_stress(materials, soil%deps, INTEGRATION_EULER, soil%sig, status=status)
          if (status%failed()) then
-            if (n_failed(i_case) == 0) print '(a, f4.2, a, i0, a, a)', "nu = ", poisson(i_case), ", step ", step, ", ", &
-               trim(status%message)
+            if (n_failed(i_case) == 0) then
+               call print_result("first failed stress update: Poisson's ratio", poisson(i_case))
+               call print_result("  step", step)
+               call print_result("  message", trim(status%message))
+            end if
             n_failed(i_case) = n_failed(i_case) + status%n_failed
          end if
 

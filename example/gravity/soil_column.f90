@@ -6,7 +6,8 @@
 !
 ! The soil is a model from critical-soil-models, linear elastic for now. The exact stress is for small strain.
 program soil_column
-   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, create_grid, create_particles, &
+   use fortmpm, only: print_heading, print_result, &
+                      wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, create_grid, create_particles, &
                       step_motion, material_t, create_material, assign_particles, update_stress, mpm_status_t
    use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
    use fplotlib, only: plot, xlabel, ylabel, title, plot_grid => grid, legend, savefig, figure, clf, xlim, ylim, &
@@ -94,12 +95,13 @@ program soil_column
    end do
 
    ! ---- Results ------------------------------------------------------------------------------
-   print '(a, a, a, i0)',  "start = ", start, ", steps = ", n_steps
-   print '(a, f10.3, a)',  "static stress at the lowest particle: ", sig_static(1), " kPa"
-   print '(a, f10.3, a)',  "largest compression there:            ", minval(sig_base), " kPa"
-   print '(a, f10.3, a)',  "largest settlement of the top:        ", -1000*minval(top_disp), " mm"
-   print '(a, es10.3, a)', "largest particle speed:               ", maxval(v_max), " m/s"
-   print '(a, i0)',        "failed stress updates:                ", n_failed
+   call print_heading("Soil column, start = "//start)
+   call print_result("steps", n_steps)
+   call print_result("static stress at the lowest particle", sig_static(1), "kPa")
+   call print_result("largest compression there", minval(sig_base), "kPa")
+   call print_result("largest settlement of the top", -1000*minval(top_disp), "mm")
+   call print_result("largest particle speed", maxval(v_max), "m/s")
+   call print_result("failed stress updates", n_failed)
    call make_plots()
    call make_animation()
 
@@ -122,7 +124,10 @@ contains
       integer, intent(in) :: k
 
       if (.not. status%failed()) return
-      if (n_failed == 0) print '(a, i0, a, a)', "Step ", k, ", ", trim(status%message)
+      if (n_failed == 0) then
+         call print_result("first step with a failed stress update", k)
+         call print_result("  message", trim(status%message))
+      end if
       n_failed = n_failed + status%n_failed
    end subroutine note_failures
 

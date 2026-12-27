@@ -6,7 +6,11 @@
 ! The move uses the velocity at the end of the step, so after n steps, with t = n dt, the MPM block has fallen
 ! g t (t + dt) / 2: too far by g t dt / 2, which halves when dt is halved.
 program free_fall
-   use fortmpm, only: wp, BASIS_LINEAR, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, update_stress_elastic
+   use fortmpm, only: print_heading, print_result, &
+                      wp, BASIS_LINEAR, grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion, &
+                      material_t, create_material, assign_particles, update_stress, &
+                      centre_of_mass, write_csv
+   use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
    use fplotlib, only: figure, clf, subplot, subplots_adjust, plot, add_rectangle, hlines, xlabel, ylabel, title, &
                        xlim, ylim, xticks, plot_grid => grid, legend, savefig, add_frame, save_animation
    implicit none
@@ -37,6 +41,7 @@ program free_fall
 
    type(grid_1d_t)      :: grid
    type(particles_1d_t) :: block
+   type(material_t)     :: materials(1)
 
    ! Results, one value per step
    real(wp), allocatable :: time(:), height(:), height_exact(:), x_history(:,:)
@@ -51,6 +56,9 @@ program free_fall
 
    call create_grid(grid, x_min=0.0_wp, h=h, n_cells=nint(grid_top/h), basis=BASIS_LINEAR)
    call create_particles(block, x_left=start_gap, length=block_length, np=np, rho=rho)
+   ! Poisson's ratio 0, so that the bar follows Hooke's law with Young's modulus: G = young/2
+   call create_material(materials(1), linear_elastic_model(G=young/2, nu=0.0_wp))
+   call assign_particles(materials, block%mat)
    block%f_ext = -block%m*g
 
    allocate(time(0:n_steps), height(0:n_steps), height_exact(0:n_steps), x_history(np, 0:n_steps))
@@ -59,18 +67,21 @@ program free_fall
    ! ---- Time loop ----------------------------------------------------------------------------
    do step = 1, n_steps
       call step_motion(grid, block, dt, scheme, flip_fraction)
-      call update_stress_elastic(block%deps, young, block%sig)
+      call update_stress(materials, block%deps, INTEGRATION_EULER, block%sig)
       call record(step)
    end do
 
    ! ---- Results ------------------------------------------------------------------------------
-   print '(a, es10.3, a, i0)', "dt =", dt, ", steps = ", n_steps
-   print '(a, 2f10.5)',  "final velocity, MPM and exact:       ", sum(block%m*block%vel)/sum(block%m), -g*time(n_steps)
-   print '(a, 2f10.5)',  "final height, MPM and exact:         ", height(n_steps), height_exact(n_steps)
-   print '(a, 2es12.4)', "height error, and expected -g t dt/2:", height(n_steps) - height_exact(n_steps), &
-      -g*time(n_steps)*dt/2
-   print '(a, es12.4)',  "largest strain, should be zero:      ", maxval(abs(block%eps))
-   call write_csv()
+   call print_heading("Free fall")
+   call print_result("time step", dt, "s")
+   call print_result("steps", n_steps)
+   call print_result("final velocity", sum(block%m*block%vel)/sum(block%m), "m/s", exact=-g*time(n_steps))
+   call print_result("final height", height(n_steps), "m", exact=height_exact(n_steps))
+   call print_result("height error", height(n_steps) - height_exact(n_steps), "m")
+   call print_result("  expected, -g t dt/2", -g*time(n_steps)*dt/2, "m")
+   call print_result("largest strain, should be zero", maxval(abs(block%eps)))
+   call write_csv("output/free_fall/free_fall.csv", "time,height,height_exact", &
+                  reshape([time, height, height_exact], [n_steps + 1, 3]))
    call make_animation()
 
 contains
@@ -80,21 +91,9 @@ contains
       integer, intent(in) :: k
       time(k)         = k*dt
       x_history(:, k) = block%x
-      height(k)       = sum(block%m*block%x)/sum(block%m)
+      height(k)       = centre_of_mass(block%m, block%x)
       height_exact(k) = start_gap + block_length/2 - g*time(k)**2/2
    end subroutine record
-
-   subroutine write_csv()
-      integer :: u, k
-      call execute_command_line("mkdir -p output/free_fall")
-      open(newunit=u, file="output/free_fall/free_fall.csv", status="replace", action="write")
-      write(u, '(a)') "time,height,height_exact"
-      do k = 0, n_steps
-         write(u, '(2(es16.8, ","), es16.8)') time(k), height(k), height_exact(k)
-      end do
-      close(u)
-      print '(a)', "Wrote output/free_fall/free_fall.csv"
-   end subroutine write_csv
 
    subroutine make_animation()
       integer :: frame
