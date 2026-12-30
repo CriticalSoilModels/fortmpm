@@ -13,3 +13,4 @@
 - Keep numerical kernels `pure` on plain arrays (`do concurrent`, no `class` or I/O in hot loops), 3-space indent, lines <= 132 chars, `wp` on every real literal.
 - Default compiler is `ifx` via `pixi`: run `pixi run test` and `pixi run test-debug` before committing (plus `pixi run test-gfortran` when touching `do concurrent` loops to verify `pure` all the way down).
 - Log substantive design decisions and tutorial steps in `notes/design.typ`, `notes/tutorial.typ`, or `notes/discussion.typ`, and compile `notes/fortmpm.typ` to PDF after every edit.
+- When running examples, copy output `.png` and `.gif` files to the artifact directory and display them inline in chat by default (link large `.html` films instead of inlining).
