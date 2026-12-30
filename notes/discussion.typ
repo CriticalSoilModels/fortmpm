@@ -876,3 +876,41 @@ Looked up 2026-12-25 for the real-time goal. The first is in Zotero, the others 
 - Checked in a scratch project: type-bound procedures, an abstract material, a `class` component and an overridden hook work in LFortran 0.71 and gfortran 15.2.
 - Possible bug in SELF: the right boundary in `SELF_DGModel1D_t.f90` (lines 357 and 419) tests `bcid(1)`, the left side's type, where `bcid(2)` seems meant. Read only, not run.
 - The questions about other codes were answered the same day: everything in Fortran, and a later multiphysics solver calls fortMPM. See @sec-interfaces. #todo Come back to the types once critical-soil-models is connected.
+
+== 2026-12-29
+
+=== What it takes to run 100 million and 1 billion particles on a GPU
+
+#question What would it take for fortMPM to model 100 million particles on a GPU? How about 1 billion?
+
+*Memory footprint* (counted from `particles_2d_t` in `src/mpm_model_2d.f90` and `material_t` in `src/mpm_material.f90`). Today `particles_2d_t` holds 29 reals and 1 `int32` per particle (`x`, `x_start`, `m`, `vel`, `vol`, `eps`, `deps`, `domega`, `sig`, `f_ext`, `mat`), plus `p_id` and `state` per material, plus per-step temporaries (`vp_pic`, `vp_flip`, `outside`, `code`). A *lean 3D* layout drops `x_start`, unrotated `eps`, uniform-gravity `f_ext` and per-step temporaries, keeping 14 reals (`x(3)`, `vel(3)`, `m`, `vol`, `sig(6)`) + `mat`/`p_id` + `state`:
+
+#table(
+  columns: (2.2fr, 1fr, 1.1fr, 1.1fr),
+  align: (left, right, right, right),
+  table.header([*Layout and model*], [*Bytes / particle*], [*100M particles*], [*1B particles*]),
+  [Current fortMPM (`real64`, elastic)], [280--330], [28--33 GB], [280--330 GB],
+  [Current fortMPM (`real64`, MCSS 10 states)], [360--410], [36--41 GB], [360--410 GB],
+  [Lean 3D (`real64`, elastic)], [116], [11.6 GB], [116 GB],
+  [Lean 3D (`real64`, MCSS 10 states)], [196], [19.6 GB], [196 GB],
+  [Lean 3D (`real64`, NorSand 25 states)], [316], [31.6 GB], [316 GB],
+  [Lean 3D (`real32`, elastic)], [60], [6.0 GB], [60 GB],
+  [Lean 3D (`real32`, MCSS 10 states)], [100], [10.0 GB], [100 GB],
+)
+
+Add +72 B (`real64`) or +36 B (`real32`) if storing the deformation gradient $bold(F)$, plus about 20--30% for active grid nodes and sorting buffers.
+- #insight In 3D at 8 particles per cell, 1 billion particles occupy about 125 million active cells. In a mostly empty domain (10% fill, as in a landslide or wave flume), a dense grid has 1.25 billion nodes, or 150--200 GB of empty air. A sparse active-block grid (e.g. 4#sym.times 4#sym.times 4 node blocks) is mandatory at 1B in 3D.
+
+*Hardware and speed* (estimates from hardware memory bandwidth and Bonus 2023; not measured in fortMPM):
+- *100M particles:* fits on *one GPU*. Lean `real32` (10--15 GB) fits on a 24--32 GB workstation GPU (RTX 4090/5090); `real64` soil (25--45 GB) needs one datacenter GPU (80 GB A100/H100, 141 GB H200 or 192 GB B200; consumer GPUs have 1\/64 FP64 throughput). Estimated 0.15--0.5 s\/step in `real64` with Mohr-Coulomb on 1#sym.times H100 (~35--50 ms\/step in tuned `real32` elastic).
+- *1B particles:* needs *multi-GPU (4--8#sym.times 80 GB GPUs)* for `real64` soil (matches Bonus 2023: 1B particles on 4#sym.times H100 in `float32`, ~85 ms\/step). Lean `real32` elastic (~75--90 GB with sparse grid) barely fits on one H200 (141 GB) or B200 (192 GB). Expect roughly 0.3--1.0 s\/step in `real64` with Mohr-Coulomb on 4--8#sym.times H100.
+
+*Code changes needed in fortMPM and critical-soil-models:*
++ *P2G without `reduce(+: grid_*)`* (`mpm_transfer.f90`, `mpm_force.f90`): per-thread grid copies cannot scale to GPU thread counts. Replace with GPU atomics first (for 100M), then cell-sorted shared-memory block accumulation for high throughput.
++ *No `class(csm_model_t)` inside particle loops* (`mpm_material.f90`): dispatch by concrete model type outside the loop on the host and call critical-soil-models' pure plain-data layer directly on device.
++ *Device residency and kernel fusion:* pre-allocate work arrays (`vel_strain`, `f_ext`, `code`, etc.) once before the time loop, keep arrays on GPU across steps, and fuse G2P (`pic`, `flip`, `strain`, `move`) and P2G + forces.
++ *Coalesced SoA layout and sorting:* flip `(6, np)` to `(np, 6)` (or separate 1D arrays) for warp coalescing on GPU, and sort particles by cell\/Morton curve periodically.
++ *64-bit indexing (`int64`):* default `int32` overflows at $2.14 times 10^9$; at 1B particles, `6 * np`, `n_state * np` and dense 3D `nn` overflow `int32`.
++ *For 1B specifically:* sparse active-block grid, CUDA-aware MPI\/NCCL domain decomposition (grid halo exchange + particle migration), and downsampled or asynchronous parallel I\/O (one full 1B-particle `float32` snapshot is ~48 GB).
+- #proposed Compiler route (general knowledge): `nvfortran` (`do concurrent` with `-stdpar=gpu` + OpenACC atomics for 100M; CUDA Fortran for shared-memory P2G if needed).
+
