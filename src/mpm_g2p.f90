@@ -123,25 +123,28 @@ contains
       integer,  intent(in)    :: basis        !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
       real(wp), intent(in)    :: grid_vel(nn)  !! nodal velocity
       real(wp), intent(in)    :: dt           !! time step
-      real(wp), intent(out)   :: deps(:,:)    !! particle strain increments (6, np), tension positive
-      real(wp), intent(inout) :: eps(:,:)     !! particle total strains (6, np)
+      real(wp), intent(out)   :: deps(:,:)    !! particle strain increments (np, 6), tension positive
+      real(wp), intent(inout) :: eps(:,:)     !! particle total strains (np, 6)
       real(wp), intent(inout) :: volp(:)      !! particle volumes
 
       ! Local variables
-      integer :: n_id, p_i, n_id_right, n_shp
+      integer  :: n_id, p_i, n_id_right, n_shp
+      real(wp) :: de1
       real(wp), dimension(MAX_SHP) :: shp, dshp_by_dx
 
-      do concurrent (p_i = 1:size(xp)) local(n_id, n_id_right, n_shp, shp, dshp_by_dx)
+      do concurrent (p_i = 1:size(xp)) local(n_id, n_id_right, n_shp, shp, dshp_by_dx, de1)
          call shape_functions(xp(p_i), x_node_1, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
 
          n_id_right = n_id + n_shp - 1
+         de1 = dt * sum( dshp_by_dx(1:n_shp) * grid_vel(n_id:n_id_right) )
 
-         deps(:, p_i) = 0.0_wp
-         deps(1, p_i) = dt * sum( dshp_by_dx(1:n_shp) * grid_vel(n_id:n_id_right) )
-         
-         eps(:, p_i) = eps(:, p_i) + deps(:, p_i)
+         deps(p_i, 1) = de1
+         deps(p_i, 2) = 0.0_wp; deps(p_i, 3) = 0.0_wp
+         deps(p_i, 4) = 0.0_wp; deps(p_i, 5) = 0.0_wp; deps(p_i, 6) = 0.0_wp
 
-         volp(p_i) = volp(p_i) * ( 1.0_wp + deps(1, p_i) )
+         eps(p_i, 1) = eps(p_i, 1) + de1
+
+         volp(p_i) = volp(p_i) * ( 1.0_wp + de1 )
       end do
 
    end subroutine update_strain_1d
@@ -173,53 +176,64 @@ contains
 
    pure subroutine pic_velocity_2d(xp, x_node_1, h, n_x, n_y, basis, grid_vel, vp)
       !! PIC: the particle velocity is the new grid velocity at the particle, v_p = sum_i N_i v_i.
-      real(wp), intent(in)    :: xp(:,:)         !! particle positions (2, np)
+      real(wp), intent(in)    :: xp(:,:)         !! particle positions (np, 2)
       real(wp), intent(in)    :: x_node_1(2)     !! position of node 1
       real(wp), intent(in)    :: h               !! node spacing
       integer,  intent(in)    :: n_x             !! nodes in a row, ghosts included
       integer,  intent(in)    :: n_y             !! nodes in a column, ghosts included
-      integer,  intent(in)    :: basis           !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      integer,  intent(in)    :: basis           !! shape functions: BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC
       real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity at the end of the step
-      real(wp), intent(out)   :: vp(:,:)         !! particle velocities (2, np)
+      real(wp), intent(out)   :: vp(:,:)         !! particle velocities (np, 2)
 
       ! Local variables
       integer  :: p_i, a, n_node
       integer  :: node(MAX_SHP**2)   ! numbers of the nodes the particle feels
-      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), vx, vy, x_p(2)
 
-      do concurrent (p_i = 1:size(xp, 2)) local(a, n_node, node, shp, dshp)
-         call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+      do concurrent (p_i = 1:size(xp, 1)) local(a, n_node, node, shp, dshp, vx, vy, x_p)
+         x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
+         call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-         vp(:, p_i) = 0.0_wp
+         vx = 0.0_wp
+         vy = 0.0_wp
          do a = 1, n_node
-            vp(:, p_i) = vp(:, p_i) + shp(a) * grid_vel(:, node(a))
+            vx = vx + shp(a) * grid_vel(1, node(a))
+            vy = vy + shp(a) * grid_vel(2, node(a))
          end do
+         vp(p_i, 1) = vx
+         vp(p_i, 2) = vy
       end do
    end subroutine pic_velocity_2d
 
    pure subroutine flip_velocity_2d(xp, x_node_1, h, n_x, n_y, basis, grid_acc, dt, vp)
       !! FLIP: the particle keeps its velocity and adds the grid's change, v_p = v_p + dt sum_i N_i a_i.
-      real(wp), intent(in)    :: xp(:,:)         !! particle positions (2, np)
+      real(wp), intent(in)    :: xp(:,:)         !! particle positions (np, 2)
       real(wp), intent(in)    :: x_node_1(2)     !! position of node 1
       real(wp), intent(in)    :: h               !! node spacing
       integer,  intent(in)    :: n_x             !! nodes in a row, ghosts included
       integer,  intent(in)    :: n_y             !! nodes in a column, ghosts included
-      integer,  intent(in)    :: basis           !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      integer,  intent(in)    :: basis           !! shape functions: BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC
       real(wp), intent(in)    :: grid_acc(2, n_x*n_y)  !! nodal acceleration
       real(wp), intent(in)    :: dt              !! time step
-      real(wp), intent(inout) :: vp(:,:)         !! particle velocities (2, np): old on entry, new on exit
+      real(wp), intent(inout) :: vp(:,:)         !! particle velocities (np, 2): old on entry, new on exit
 
       ! Local variables
       integer  :: p_i, a, n_node
       integer  :: node(MAX_SHP**2)   ! numbers of the nodes the particle feels
-      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), dvx, dvy, x_p(2)
 
-      do concurrent (p_i = 1:size(xp, 2)) local(a, n_node, node, shp, dshp)
-         call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+      do concurrent (p_i = 1:size(xp, 1)) local(a, n_node, node, shp, dshp, dvx, dvy, x_p)
+         x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
+         call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
+         dvx = 0.0_wp
+         dvy = 0.0_wp
          do a = 1, n_node
-            vp(:, p_i) = vp(:, p_i) + dt * shp(a) * grid_acc(:, node(a))
+            dvx = dvx + dt * shp(a) * grid_acc(1, node(a))
+            dvy = dvy + dt * shp(a) * grid_acc(2, node(a))
          end do
+         vp(p_i, 1) = vp(p_i, 1) + dvx
+         vp(p_i, 2) = vp(p_i, 2) + dvy
       end do
    end subroutine flip_velocity_2d
 
@@ -239,8 +253,8 @@ contains
 
       real(wp), allocatable :: vp_pic(:,:), vp_flip(:,:)
 
-      allocate(vp_pic(2, size(xp, 2)), source = 0.0_wp)
-      allocate(vp_flip(2, size(xp, 2)), source = vp)
+      allocate(vp_pic(size(xp, 1), 2), source = 0.0_wp)
+      allocate(vp_flip(size(xp, 1), 2), source = vp)
 
       call pic_velocity_2d(xp, x_node_1, h, n_x, n_y, basis, grid_vel, vp_pic)
       call flip_velocity_2d(xp, x_node_1, h, n_x, n_y, basis, grid_acc, dt, vp_flip)
@@ -257,79 +271,92 @@ contains
       !! The angle the particle turns uses the same gradients as the shear, with a minus: domega = dt (dv_y/dx - dv_x/dy)/2.
       !! The total strain is a plain sum that is not turned, so it means little after large rotations.
       !! Call before move_particles: the gradients must be at the start-of-step positions.
-      real(wp), intent(in)    :: xp(:,:)         !! particle positions (2, np)
+      real(wp), intent(in)    :: xp(:,:)         !! particle positions (np, 2)
       real(wp), intent(in)    :: x_node_1(2)     !! position of node 1
       real(wp), intent(in)    :: h               !! node spacing
       integer,  intent(in)    :: n_x             !! nodes in a row, ghosts included
       integer,  intent(in)    :: n_y             !! nodes in a column, ghosts included
-      integer,  intent(in)    :: basis           !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      integer,  intent(in)    :: basis           !! shape functions: BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC
       real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity
       real(wp), intent(in)    :: dt              !! time step
-      real(wp), intent(out)   :: deps(:,:)       !! particle strain increments (6, np) in the order 11, 22, 33, 12, 13, 23
-      real(wp), intent(inout) :: eps(:,:)        !! particle total strains (6, np)
+      real(wp), intent(out)   :: deps(:,:)       !! particle strain increments (np, 6) in the order 11, 22, 33, 12, 13, 23
+      real(wp), intent(inout) :: eps(:,:)        !! particle total strains (np, 6)
       real(wp), intent(inout) :: volp(:)         !! particle volumes, per metre in z
       real(wp), intent(out)   :: domega(:)       !! angle each particle turns, radians, positive anticlockwise
 
       ! Local variables
       integer  :: p_i, a, n_node
       integer  :: node(MAX_SHP**2)   ! numbers of the nodes the particle feels
-      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), de1, de2, de4, dw, x_p(2)
 
-      do concurrent (p_i = 1:size(volp)) local(a, n_node, node, shp, dshp)
-         call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+      do concurrent (p_i = 1:size(volp)) local(a, n_node, node, shp, dshp, de1, de2, de4, dw, x_p)
+         x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
+         call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-         deps(:, p_i) = 0.0_wp
-         domega(p_i)  = 0.0_wp
+         de1 = 0.0_wp; de2 = 0.0_wp; de4 = 0.0_wp; dw = 0.0_wp
          do a = 1, n_node
-            deps(1, p_i) = deps(1, p_i) + dt * dshp(1, a) * grid_vel(1, node(a))
-            deps(2, p_i) = deps(2, p_i) + dt * dshp(2, a) * grid_vel(2, node(a))
-            deps(4, p_i) = deps(4, p_i) + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
-            domega(p_i)  = domega(p_i) + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
+            de1 = de1 + dt * dshp(1, a) * grid_vel(1, node(a))
+            de2 = de2 + dt * dshp(2, a) * grid_vel(2, node(a))
+            de4 = de4 + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
+            dw  = dw  + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
          end do
 
-         eps(:, p_i) = eps(:, p_i) + deps(:, p_i)
+         deps(p_i, 1) = de1; deps(p_i, 2) = de2; deps(p_i, 3) = 0.0_wp
+         deps(p_i, 4) = de4; deps(p_i, 5) = 0.0_wp; deps(p_i, 6) = 0.0_wp
+         domega(p_i)  = dw
 
-         volp(p_i) = volp(p_i) * (1.0_wp + deps(1, p_i) + deps(2, p_i))
+         eps(p_i, 1) = eps(p_i, 1) + de1
+         eps(p_i, 2) = eps(p_i, 2) + de2
+         eps(p_i, 4) = eps(p_i, 4) + de4
+
+         volp(p_i) = volp(p_i) * (1.0_wp + de1 + de2)
       end do
    end subroutine update_strain_plane_strain
 
    pure subroutine update_strain_axisymmetric(xp, x_node_1, h, n_x, n_y, basis, grid_vel, dt, deps, eps, volp, domega)
       !! Strain increment, total strain, ring volume update, and in-plane spin from the grid velocity in axisymmetry.
       !! Call before move_particles: the gradients and r_p are at the start-of-step positions.
-      real(wp), intent(in)    :: xp(:,:)         !! particle positions (2, np): row 1 = r > 0, row 2 = z
+      real(wp), intent(in)    :: xp(:,:)         !! particle positions (np, 2): col 1 = r > 0, col 2 = z
       real(wp), intent(in)    :: x_node_1(2)     !! position of node 1
       real(wp), intent(in)    :: h               !! node spacing
       integer,  intent(in)    :: n_x             !! nodes in a row (r), ghosts included
       integer,  intent(in)    :: n_y             !! nodes in a column (z), ghosts included
-      integer,  intent(in)    :: basis           !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      integer,  intent(in)    :: basis           !! shape functions: BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC
       real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity (r, z)
       real(wp), intent(in)    :: dt              !! time step
-      real(wp), intent(out)   :: deps(:,:)       !! particle strain increments (6, np) in order rr, zz, tt, rz, rtheta, ztheta
-      real(wp), intent(inout) :: eps(:,:)        !! particle total strains (6, np)
+      real(wp), intent(out)   :: deps(:,:)       !! particle strain increments (np, 6) in order rr, zz, tt, rz, rtheta, ztheta
+      real(wp), intent(inout) :: eps(:,:)        !! particle total strains (np, 6)
       real(wp), intent(inout) :: volp(:)         !! particle ring volumes
       real(wp), intent(out)   :: domega(:)       !! angle each particle turns in the r-z plane, radians
 
       ! Local variables
       integer  :: p_i, a, n_node
       integer  :: node(MAX_SHP**2)   ! numbers of the nodes the particle feels
-      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), de1, de2, de3, de4, dw, x_p(2)
 
-      do concurrent (p_i = 1:size(volp)) local(a, n_node, node, shp, dshp)
-         call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+      do concurrent (p_i = 1:size(volp)) local(a, n_node, node, shp, dshp, de1, de2, de3, de4, dw, x_p)
+         x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
+         call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-         deps(:, p_i) = 0.0_wp
-         domega(p_i)  = 0.0_wp
+         de1 = 0.0_wp; de2 = 0.0_wp; de3 = 0.0_wp; de4 = 0.0_wp; dw = 0.0_wp
          do a = 1, n_node
-            deps(1, p_i) = deps(1, p_i) + dt * dshp(1, a) * grid_vel(1, node(a))
-            deps(2, p_i) = deps(2, p_i) + dt * dshp(2, a) * grid_vel(2, node(a))
-            deps(3, p_i) = deps(3, p_i) + dt * shp(a)/xp(1, p_i) * grid_vel(1, node(a)) ! Hoop strain
-            deps(4, p_i) = deps(4, p_i) + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
-            domega(p_i)  = domega(p_i) + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
+            de1 = de1 + dt * dshp(1, a) * grid_vel(1, node(a))
+            de2 = de2 + dt * dshp(2, a) * grid_vel(2, node(a))
+            de3 = de3 + dt * shp(a)/xp(p_i, 1) * grid_vel(1, node(a))
+            de4 = de4 + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
+            dw  = dw  + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
          end do
 
-         eps(:, p_i) = eps(:, p_i) + deps(:, p_i)
+         deps(p_i, 1) = de1; deps(p_i, 2) = de2; deps(p_i, 3) = de3
+         deps(p_i, 4) = de4; deps(p_i, 5) = 0.0_wp; deps(p_i, 6) = 0.0_wp
+         domega(p_i)  = dw
 
-         volp(p_i) = volp(p_i) * (1.0_wp + deps(1, p_i) + deps(2, p_i) + deps(3, p_i))
+         eps(p_i, 1) = eps(p_i, 1) + de1
+         eps(p_i, 2) = eps(p_i, 2) + de2
+         eps(p_i, 3) = eps(p_i, 3) + de3
+         eps(p_i, 4) = eps(p_i, 4) + de4
+
+         volp(p_i) = volp(p_i) * (1.0_wp + de1 + de2 + de3)
       end do
    end subroutine update_strain_axisymmetric
 
@@ -342,22 +369,24 @@ contains
       integer,  intent(in)    :: basis           !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
       real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity at the end of the step
       real(wp), intent(in)    :: dt              !! time step
-      real(wp), intent(inout) :: xp(:,:)         !! particle positions (2, np)
+      real(wp), intent(inout) :: xp(:,:)         !! particle positions (np, 2)
 
       ! Local variables
       integer  :: p_i, a, n_node
       integer  :: node(MAX_SHP**2)   ! numbers of the nodes the particle feels
       real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
-      real(wp) :: v(2)               ! grid velocity at the particle
+      real(wp) :: v(2), x_p(2)       ! grid velocity and position at the particle
 
-      do concurrent (p_i = 1:size(xp, 2)) local(a, n_node, node, shp, dshp, v)
-         call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+      do concurrent (p_i = 1:size(xp, 1)) local(a, n_node, node, shp, dshp, v, x_p)
+         x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
+         call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
          v = 0.0_wp
          do a = 1, n_node
             v = v + shp(a) * grid_vel(:, node(a))
          end do
-         xp(:, p_i) = xp(:, p_i) + dt * v
+         xp(p_i, 1) = xp(p_i, 1) + dt * v(1)
+         xp(p_i, 2) = xp(p_i, 2) + dt * v(2)
       end do
    end subroutine move_particles_2d
 

@@ -30,11 +30,11 @@ contains
       integer,  parameter :: touched(4) = [8, 9, 13, 14]
       real(wp), parameter :: share(4) = [3.0_wp, 1.0_wp, 3.0_wp, 1.0_wp]
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, 1), vp(2, 1), mass_exact(20)
+      real(wp) :: xp(1, 2), vp(1, 2), mass_exact(20)
       real(wp) :: mass(4), mom(2, 4)      ! of the touched nodes, to print
 
-      xp(:, 1) = [2.25_wp, 1.5_wp]
-      vp(:, 1) = [2.0_wp, -1.0_wp]
+      xp(1, :) = [2.25_wp, 1.5_wp]
+      vp(1, :) = [2.0_wp, -1.0_wp]
       mass_exact = 0.0_wp
       mass_exact(touched) = share
 
@@ -61,13 +61,13 @@ contains
    subroutine test_conservation(error)
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), mp(np), vp(2, np), mom_exact(2)
+      real(wp) :: xp(np, 2), mp(np), vp(np, 2), mom_exact(2)
       integer  :: b
 
       do b = 1, size(bases)
          call random_case(bases(b), grid, xp, mp, vp)
          call p2g(grid, xp, mp, vp)
-         mom_exact = [sum(mp*vp(1, :)), sum(mp*vp(2, :))]
+         mom_exact = [sum(mp*vp(:, 1)), sum(mp*vp(:, 2))]
          write(error_unit, '(a, i0, a, 3f11.5)') "       basis ", bases(b), ", particles: mass, momentum ", sum(mp), mom_exact
          write(error_unit, '(a, i0, a, 3f11.5)') "       basis ", bases(b), ", grid:      mass, momentum ", &
             sum(grid%mass), sum(grid%mom, dim=2)
@@ -82,13 +82,13 @@ contains
       !! The centre of mass is the same for the particles and the grid, but only if each share goes to its own node.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), mp(np), vp(2, np), centre_p(2), centre_grid(2)
+      real(wp) :: xp(np, 2), mp(np), vp(np, 2), centre_p(2), centre_grid(2)
       integer  :: b, i, j, n_i
 
       do b = 1, size(bases)
          call random_case(bases(b), grid, xp, mp, vp)
          call p2g(grid, xp, mp, vp)
-         centre_p    = [sum(mp*xp(1, :)), sum(mp*xp(2, :))]/sum(mp)
+         centre_p    = [sum(mp*xp(:, 1)), sum(mp*xp(:, 2))]/sum(mp)
          centre_grid = 0.0_wp
          n_i = 0
          do j = 1, grid%n_y
@@ -108,7 +108,7 @@ contains
       !! Adding up each column of nodes leaves only x, so it must give what the 1D P2G gives.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), mp(np), vp(2, np)
+      real(wp) :: xp(np, 2), mp(np), vp(np, 2)
       real(wp), allocatable :: mass_1d(:), mom_1d(:), columns(:)
       integer  :: b
 
@@ -117,7 +117,7 @@ contains
          call p2g(grid, xp, mp, vp)
          if (allocated(mass_1d)) deallocate(mass_1d, mom_1d, columns)
          allocate(mass_1d(grid%n_x), mom_1d(grid%n_x), columns(grid%n_x))
-         call particles_to_grid(xp(1, :), mp, vp(1, :), grid%x_node_1(1), grid%h, grid%n_x, bases(b), mass_1d, mom_1d)
+         call particles_to_grid(xp(:, 1), mp, vp(:, 1), grid%x_node_1(1), grid%h, grid%n_x, bases(b), mass_1d, mom_1d)
 
          columns = sum(reshape(grid%mass, [grid%n_x, grid%n_y]), dim=2)
          call check(error, all(abs(columns - mass_1d) < tol*sum(mp)), "wrong mass in a column")
@@ -140,7 +140,7 @@ contains
       call random_number(mp)
       call random_number(vp)
       do p_i = 1, size(mp)
-         xp(:, p_i) = grid%x_min + xp(:, p_i)*(grid%x_max - grid%x_min)
+         xp(p_i, :) = grid%x_min + xp(p_i, :)*(grid%x_max - grid%x_min)
       end do
       vp = 2*vp - 1   ! both directions
    end subroutine random_case

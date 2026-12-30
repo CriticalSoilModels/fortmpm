@@ -1625,7 +1625,7 @@ Reviewed AMD ROCm (`amdflang` targeting `gfx1100` / RX 7900 XTX), NVIDIA (`nvfor
   [Elastic 490k],     [490 000], [62.13], [65.21], [$+5.0\%$],
   [Mohr-Coulomb 490k],[490 000], [79.13], [79.69], [$+0.7\%$],
 )
-- #insight No need to maintain dual `#ifdef` layouts: `(np, ncomp)` actually speeds up `map_to_grid` on CPU and adds only $+0.7\%$ to $+5.0\%$ overall at 490k particles. Stay on `(ncomp, np)` while CPU-only, and flip once cleanly if/when starting the GPU port.
+- #decided (2026-12-29, user) Switched all 1D and 2D particle and material arrays (`x`, `x_start`, `vel`, `f_ext`, `sig`, `deps`, `eps`, `state`) to `(np, ncomp)` now so future 3D/GPU loops do not need a later rewrite, while keeping `grid_2d_t` arrays as `(2, nn)` so both components of a node stay adjacent in cache during P2G/G2P. All 19 `fortMPM` test suites pass on `ifx` (`release` and `debug`) and `gfortran` (`debug`), and all 16 examples + tests + GUI in `fortMPM-analysis` are updated and verified.
 
 
 

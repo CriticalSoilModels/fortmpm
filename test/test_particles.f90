@@ -63,7 +63,7 @@ contains
    subroutine check_strain(error, grid_vel, h, xp, eps_old, vol_old, deps_exact, eps_exact, vol_exact)
       type(error_type), allocatable, intent(out) :: error
       real(wp), intent(in) :: grid_vel(:), h, xp(:), eps_old(:), vol_old(:), deps_exact(:), eps_exact(:), vol_exact(:)
-      real(wp) :: deps(6, size(xp)), eps(6, size(xp)), vol(size(xp))
+      real(wp) :: deps(size(xp), 6), eps(size(xp), 6), vol(size(xp))
       integer  :: p, j
 
       deps = 99.0_wp   ! leftovers from a previous step
@@ -79,7 +79,7 @@ contains
                                "     vol: got  expected"
       do p = 1, size(xp)
          write(error_unit, '(a, i0, a, f5.2, a, f6.3, a, f6.3, 3(2f10.4))') "       particle ", p, " at", xp(p), &
-            ", eps", eps_old(p), ", vol", vol_old(p), deps(1, p), deps_exact(p), eps(1, p), eps_exact(p), vol(p), vol_exact(p)
+            ", eps", eps_old(p), ", vol", vol_old(p), deps(p, 1), deps_exact(p), eps(p, 1), eps_exact(p), vol(p), vol_exact(p)
       end do
 
       call check(error, all(abs(deps - in_component_1(deps_exact, 0.0_wp)) < tol), "wrong strain increment")
@@ -130,7 +130,7 @@ contains
 
    subroutine test_strain_quadratic(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp) :: deps(6, 1), eps(6, 1), vol(1)
+      real(wp) :: deps(1, 6), eps(1, 6), vol(1)
       eps = 0.0_wp
       vol = 2.0_wp
       call update_strain_1d([2.25_wp], 0.0_wp, 1.0_wp, 5, BASIS_QUADRATIC, [1.0_wp, 2.0_wp, 4.0_wp, 8.0_wp, 16.0_wp], &

@@ -31,10 +31,10 @@ contains
       real(wp), parameter :: fx_exact(4) = [8.0_wp, -4.0_wp, 2.0_wp, -6.0_wp]
       real(wp), parameter :: fy_exact(4) = [-13.0_wp, -7.0_wp, 17.0_wp, 3.0_wp]
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, 1), sig(6, 1)
+      real(wp) :: xp(1, 2), sig(1, 6)
 
-      xp(:, 1)  = [0.25_wp, 0.5_wp]
-      sig(:, 1) = [10.0_wp, -20.0_wp, 99.0_wp, 4.0_wp, 99.0_wp, 99.0_wp]
+      xp(1, :)  = [0.25_wp, 0.5_wp]
+      sig(1, :) = [10.0_wp, -20.0_wp, 99.0_wp, 4.0_wp, 99.0_wp, 99.0_wp]
       call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=1.0_wp, n_cells=[1, 1], basis=BASIS_LINEAR)
       grid%f = 99.0_wp   ! leftovers from a previous step, which must be cleared
       call internal_force_plane_strain(xp, [1.0_wp], sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
@@ -51,7 +51,7 @@ contains
       !! for each pair of directions. So every stress must be in the right place, with the right sign.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), volp(np), sig(6, np), total(2), moment(2, 2), expected(2, 2)
+      real(wp) :: xp(np, 2), volp(np), sig(np, 6), total(2), moment(2, 2), expected(2, 2)
       integer  :: b
 
       do b = 1, size(bases)
@@ -62,9 +62,9 @@ contains
          call internal_force_plane_strain(xp, volp, sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
 
          call sums(grid, total, moment)
-         expected(1, 1) = -sum(volp*sig(1, :))
-         expected(2, 2) = -sum(volp*sig(2, :))
-         expected(1, 2) = -sum(volp*sig(4, :))
+         expected(1, 1) = -sum(volp*sig(:, 1))
+         expected(2, 2) = -sum(volp*sig(:, 2))
+         expected(1, 2) = -sum(volp*sig(:, 4))
          expected(2, 1) = expected(1, 2)
          write(error_unit, '(a, i0, a, 2es10.2)') "       basis ", bases(b), ", total force  ", total
          write(error_unit, '(a, 4f10.5)') "         moments xx, yx, xy, yy: got      ", moment
@@ -81,10 +81,10 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: fx_exact(4) = [3.0_wp, 1.0_wp, 3.0_wp, 1.0_wp]
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, 1), fp(2, 1)
+      real(wp) :: xp(1, 2), fp(1, 2)
 
-      xp(:, 1) = [0.25_wp, 0.5_wp]
-      fp(:, 1) = [8.0_wp, -16.0_wp]
+      xp(1, :) = [0.25_wp, 0.5_wp]
+      fp(1, :) = [8.0_wp, -16.0_wp]
       call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=1.0_wp, n_cells=[1, 1], basis=BASIS_LINEAR)
       grid%f = 99.0_wp
       call external_force(xp, fp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
@@ -100,7 +100,7 @@ contains
       !! The total force and its moments are the same on the particles and on the grid.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), fp(2, np), total(2), moment(2, 2)
+      real(wp) :: xp(np, 2), fp(np, 2), total(2), moment(2, 2)
       integer  :: b
 
       do b = 1, size(bases)
@@ -110,10 +110,10 @@ contains
 
          call sums(grid, total, moment)
          write(error_unit, '(a, i0, a, 2f10.5, a, 2f10.5)') "       basis ", bases(b), ", total force: grid ", total, &
-            "  particles ", sum(fp, dim=2)
-         call check(error, all(abs(total - sum(fp, dim=2)) < tol*np), "the total force changed")
+            "  particles ", sum(fp, dim=1)
+         call check(error, all(abs(total - sum(fp, dim=1)) < tol*np), "the total force changed")
          if (allocated(error)) return
-         call check(error, all(abs(moment - matmul(fp, transpose(xp))) < tol*np), "the force moved")
+         call check(error, all(abs(moment - matmul(transpose(fp), xp)) < tol*np), "the force moved")
          if (allocated(error)) return
       end do
    end subroutine test_external_moments
@@ -127,8 +127,8 @@ contains
 
       call create_grid(grid, x_min=[-1.3_wp, 0.4_wp], h=0.37_wp, n_cells=[7, 4], basis=basis)
       call random_number(xp)
-      do p_i = 1, size(xp, 2)
-         xp(:, p_i) = grid%x_min + xp(:, p_i)*(grid%x_max - grid%x_min)
+      do p_i = 1, size(xp, 1)
+         xp(p_i, :) = grid%x_min + xp(p_i, :)*(grid%x_max - grid%x_min)
       end do
    end subroutine random_case
 

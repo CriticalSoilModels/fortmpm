@@ -61,7 +61,7 @@ contains
       if (allocated(error)) return
       call check(error, size(materials(1)%state), 0, "elastic must take no memory for state")
       if (allocated(error)) return
-      call check(error, all(shape(materials(2)%state) == [10, 3]), "state must be (n_state, particles)")
+      call check(error, all(shape(materials(2)%state) == [3, 10]), "state must be (particles, n_state)")
 
       ! Everything elastic: material 2 is left without particles
       if (allocated(error)) return
@@ -77,9 +77,9 @@ contains
       call two_materials(materials)
       call assign_particles(materials, mat=[2, 1, 2])
       do i = 1, 2
-         call check(error, abs(materials(2)%state(1, i) - 5.0_wp) < 1.0e-12_wp, "cohesion must start at its peak")
+         call check(error, abs(materials(2)%state(i, 1) - 5.0_wp) < 1.0e-12_wp, "cohesion must start at its peak")
          if (allocated(error)) return
-         call check(error, all(materials(2)%state(4:10, i) == 0.0_wp), "plastic strain must start at zero")
+         call check(error, all(materials(2)%state(i, 4:10) == 0.0_wp), "plastic strain must start at zero")
          if (allocated(error)) return
       end do
    end subroutine test_state_start
@@ -116,7 +116,7 @@ contains
       real(wp), parameter :: G = 1000.0_wp, nu = 0.25_wp
       real(wp), parameter :: modulus = 2*G*(1 - nu)/(1 - 2*nu), lambda = 2*G*nu/(1 - 2*nu)
       type(material_t) :: materials(1)
-      real(wp) :: deps(6, 1), sig(6, 1), expected(6)
+      real(wp) :: deps(1, 6), sig(1, 6), expected(6)
 
       call create_material(materials(1), linear_elastic_model(G=G, nu=nu))
       call assign_particles(materials, mat=[1])
@@ -127,7 +127,7 @@ contains
       call update_stress(materials, deps, INTEGRATION_EULER, sig)
 
       expected = [-5.0_wp + modulus*1.0e-3_wp, lambda*1.0e-3_wp, lambda*1.0e-3_wp, 0.0_wp, 0.0_wp, 0.0_wp]
-      call check(error, all(abs(sig(:, 1) - expected) < 1.0e-10_wp), "wrong elastic stress")
+      call check(error, all(abs(sig(1, :) - expected) < 1.0e-10_wp), "wrong elastic stress")
    end subroutine test_stress_elastic
 
    subroutine test_stress_own_material(error)
@@ -145,13 +145,13 @@ contains
       call assign_particles(materials, mat)
       deps = 0.0_wp
       do p_i = 1, 6
-         deps(4, p_i) = p_i*1.0e-3_wp
+         deps(p_i, 4) = p_i*1.0e-3_wp
       end do
       sig = 0.0_wp
       call update_stress(materials, deps, INTEGRATION_EULER, sig)
 
       do p_i = 1, 6
-         call check(error, abs(sig(4, p_i) - G(mat(p_i))*deps(4, p_i)) < 1.0e-10_wp, &
+         call check(error, abs(sig(p_i, 4) - G(mat(p_i))*deps(p_i, 4)) < 1.0e-10_wp, &
                     "a particle got the wrong material or the wrong strain")
          if (allocated(error)) return
       end do
@@ -162,32 +162,32 @@ contains
       !! its strength, so only column 3 may change.
       type(error_type), allocatable, intent(out) :: error
       type(material_t) :: materials(2)
-      real(wp) :: deps(6, 5), sig(6, 5)
+      real(wp) :: deps(5, 6), sig(5, 6)
       real(wp), allocatable :: state_start(:,:)
 
       call two_materials(materials)
       call assign_particles(materials, mat=[1, 2, 1, 2, 2])
       state_start = materials(2)%state
       sig = 0.0_wp
-      sig(1:3, :) = -100.0_wp
+      sig(:, 1:3) = -100.0_wp
       deps = 0.0_wp
-      deps(4, 5) = 0.06_wp               ! elastic would give 1000*0.06 = 60; the strength is about 50
+      deps(5, 4) = 0.06_wp               ! elastic would give 1000*0.06 = 60; the strength is about 50
       call update_stress(materials, deps, INTEGRATION_CUTTING_PLANE, sig, integrator_params_t(ftol=1.0e-6_wp))
 
-      call check(error, sig(4, 5) > 0.0_wp .and. sig(4, 5) < 55.0_wp, "particle 5 must have yielded")
+      call check(error, sig(5, 4) > 0.0_wp .and. sig(5, 4) < 55.0_wp, "particle 5 must have yielded")
       if (allocated(error)) return
-      call check(error, materials(2)%state(10, 3) > 0.0_wp, "column 3 must have plastic strain")
+      call check(error, materials(2)%state(3, 10) > 0.0_wp, "row 3 must have plastic strain")
       if (allocated(error)) return
-      call check(error, all(materials(2)%state(:, 1:2) == state_start(:, 1:2)), "columns 1 and 2 must not change")
+      call check(error, all(materials(2)%state(1:2, :) == state_start(1:2, :)), "rows 1 and 2 must not change")
       if (allocated(error)) return
-      call check(error, all(sig(1:3, 1:4) == -100.0_wp), "particles without strain must keep their stress")
+      call check(error, all(sig(1:4, 1:3) == -100.0_wp), "particles without strain must keep their stress")
    end subroutine test_stress_own_state
 
    subroutine test_stress_failed(error)
       !! Particles 2, 4 and 5 are Mohr-Coulomb. Only particle 4 yields, and one substep is not enough for it.
       type(error_type), allocatable, intent(out) :: error
       type(material_t) :: materials(2)
-      real(wp) :: deps(6, 5), sig(6, 5)
+      real(wp) :: deps(5, 6), sig(5, 6)
       real(wp), allocatable :: state_start(:,:)
       type(mpm_status_t) :: status
       integer :: codes(5)
@@ -196,9 +196,9 @@ contains
       call assign_particles(materials, mat=[1, 2, 1, 2, 2])
       state_start = materials(2)%state
       sig = 0.0_wp
-      sig(1:3, :) = -100.0_wp
+      sig(:, 1:3) = -100.0_wp
       deps = 0.0_wp
-      deps(4, :) = 1.0e-3_wp
+      deps(:, 4) = 1.0e-3_wp
       deps(4, 4) = 0.2_wp
       call update_stress(materials, deps, INTEGRATION_EULER, sig, integrator_params_t(max_substeps=1), status, codes)
 
@@ -207,12 +207,12 @@ contains
       call check(error, status%code == MPM_STRESS_FAILED .and. status%n_failed == 1 .and. status%p_first == 4, &
                  "status must name particle 4: "//trim(status%message))
       if (allocated(error)) return
-      call check(error, all(sig(:, 4) == [-100.0_wp, -100.0_wp, -100.0_wp, 0.0_wp, 0.0_wp, 0.0_wp]), &
+      call check(error, all(sig(4, :) == [-100.0_wp, -100.0_wp, -100.0_wp, 0.0_wp, 0.0_wp, 0.0_wp]), &
                  "particle 4 must keep its stress")
       if (allocated(error)) return
-      call check(error, all(materials(2)%state(:, 2) == state_start(:, 2)), "particle 4 must keep its state")
+      call check(error, all(materials(2)%state(2, :) == state_start(2, :)), "particle 4 must keep its state")
       if (allocated(error)) return
-      call check(error, all(abs(sig(4, [1, 2, 3, 5]) - 1.0_wp) < 1.0e-10_wp), "the other particles must be updated")
+      call check(error, all(abs(sig([1, 2, 3, 5], 4) - 1.0_wp) < 1.0e-10_wp), "the other particles must be updated")
       if (allocated(error)) return
 
       ! A material that does not exist: reported, and the particle lists stay as they were
@@ -226,7 +226,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: nu(2) = [0.3_wp, 0.2_wp], expected(2) = [3.0_wp/7, 1.0_wp/3]
       type(material_t) :: materials(2)
-      real(wp) :: deps(6, 2), sig(6, 2)
+      real(wp) :: deps(2, 6), sig(2, 6)
       integer  :: m, step
 
       do m = 1, 2
@@ -236,15 +236,15 @@ contains
       call assign_particles(materials, mat=[1, 2])
       sig  = 0.0_wp
       deps = 0.0_wp
-      deps(1, :) = -1.0e-4_wp
+      deps(:, 1) = -1.0e-4_wp
       do step = 1, 100
          call update_stress(materials, deps, INTEGRATION_EULER, sig)
       end do
 
       ! 1%: the model rounds the corners of the yield surface a little
-      call check(error, all(abs(sig(2, :)/sig(1, :) - expected) < 0.01_wp*expected), "wrong sideways stress")
+      call check(error, all(abs(sig(:, 2)/sig(:, 1) - expected) < 0.01_wp*expected), "wrong sideways stress")
       if (allocated(error)) return
-      call check(error, materials(1)%state(10, 1) == 0.0_wp .and. materials(2)%state(10, 1) > 0.0_wp, &
+      call check(error, materials(1)%state(1, 10) == 0.0_wp .and. materials(2)%state(1, 10) > 0.0_wp, &
                  "only the material with nu = 0.2 may yield")
    end subroutine test_stress_confined
 

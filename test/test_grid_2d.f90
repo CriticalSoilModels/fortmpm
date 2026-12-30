@@ -58,7 +58,7 @@ contains
       !! Internal forces only and no walls: the total momentum must not change, and the ghosts must not be folded.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), mp(np), vp(2, np), volp(np), sig(6, np), before(2), after(2)
+      real(wp) :: xp(np, 2), mp(np), vp(np, 2), volp(np), sig(np, 6), before(2), after(2)
       integer  :: b
 
       do b = 1, size(bases)
@@ -66,7 +66,7 @@ contains
          grid%min_mass = 0.0_wp   ! nodes that count as empty would lose their momentum
          call random_soil(grid, xp, mp, vp, volp, sig)
          call grid_step(grid, xp, mp, vp, volp, sig)
-         before = matmul(vp, mp)
+         before = matmul(mp, vp)
          after  = matmul(grid%vel, grid%mass)
          write(error_unit, '(a, i0, a, 2f11.6, a, 2f11.6)') "       basis ", bases(b), ", momentum before ", before, &
             ", after ", after
@@ -81,8 +81,8 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: h = 0.5_wp
       type(grid_2d_t) :: quarter, full
-      real(wp) :: xp(2, np), mp(np), vp(2, np), volp(np), sig(6, np)
-      real(wp) :: xp_4(2, 4*np), mp_4(4*np), vp_4(2, 4*np), volp_4(4*np), sig_4(6, 4*np)
+      real(wp) :: xp(np, 2), mp(np), vp(np, 2), volp(np), sig(np, 6)
+      real(wp) :: xp_4(4*np, 2), mp_4(4*np), vp_4(4*np, 2), volp_4(4*np), sig_4(4*np, 6)
       real(wp) :: flip(2), worst, largest
       integer  :: b, c, i, j, p_i, k, n_q, n_f
 
@@ -97,12 +97,12 @@ contains
             flip = [merge(-1.0_wp, 1.0_wp, c == 2 .or. c == 4), merge(-1.0_wp, 1.0_wp, c > 2)]
             do p_i = 1, np
                k = (c - 1)*np + p_i
-               xp_4(:, k)  = flip*xp(:, p_i)
-               vp_4(:, k)  = flip*vp(:, p_i)
+               xp_4(k, :)  = flip*xp(p_i, :)
+               vp_4(k, :)  = flip*vp(p_i, :)
                mp_4(k)     = mp(p_i)
                volp_4(k)   = volp(p_i)
-               sig_4(:, k) = sig(:, p_i)
-               sig_4(4, k) = flip(1)*flip(2)*sig(4, p_i)   ! the shear changes sign in a mirror
+               sig_4(k, :) = sig(p_i, :)
+               sig_4(k, 4) = flip(1)*flip(2)*sig(p_i, 4)   ! the shear changes sign in a mirror
             end do
          end do
 
@@ -130,7 +130,7 @@ contains
       !! down, and the soil at the bottom may not move at all.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), mp(np), vp(2, np), volp(np), sig(6, np), v_left(2), v_bottom(2), largest
+      real(wp) :: xp(np, 2), mp(np), vp(np, 2), volp(np), sig(np, 6), v_left(2), v_bottom(2), largest
       real(wp) :: through, along, bottom
       integer  :: b, k
 
@@ -188,7 +188,7 @@ contains
       call random_number(volp)
       call random_number(sig)
       do p_i = 1, size(mp)
-         xp(:, p_i) = grid%x_min + xp(:, p_i)*(grid%x_max - grid%x_min)
+         xp(p_i, :) = grid%x_min + xp(p_i, :)*(grid%x_max - grid%x_min)
       end do
       mp  = mp + 0.1_wp
       vp  = 2*vp - 1

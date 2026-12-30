@@ -106,7 +106,7 @@ contains
       if (allocated(error)) return
 
       call small_model(grid, particles)
-      particles%sig(1, 2) = nan          ! a stress that blew up reaches the positions through the grid
+      particles%sig(2, 1) = nan          ! a stress that blew up reaches the positions through the grid
       call map_to_grid(grid, particles, status)
       call solve_grid(grid, 0.1_wp)
       call map_to_particles(grid, particles, 0.1_wp, "usl", 1.0_wp, status)

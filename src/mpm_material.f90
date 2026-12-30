@@ -11,11 +11,13 @@ module mod_mpm_material
    private
    public :: material_t, create_material, assign_particles, update_stress
 
+   integer, parameter :: MAX_STATE = 64
+
    type :: material_t
       class(csm_model_t), allocatable :: model    !! material model: parameters only, shared by all the particles
       integer               :: n_state = 0        !! state variables per particle
       integer,  allocatable :: p_id(:)            !! the particles made of this material
-      real(wp), allocatable :: state(:,:)         !! (n_state, size(p_id)): column i belongs to particle p_id(i)
+      real(wp), allocatable :: state(:,:)         !! (size(p_id), n_state): row i belongs to particle p_id(i)
    end type material_t
 
 contains
@@ -28,7 +30,7 @@ contains
       allocate(material%model, source = model)
       material%n_state = model%n_state()
 
-      allocate(material%p_id(0), material%state(material%n_state, 0))
+      allocate(material%p_id(0), material%state(0, material%n_state))
    end subroutine create_material
 
    subroutine assign_particles(materials, mat, status)
@@ -40,6 +42,7 @@ contains
 
       type(mpm_status_t) :: problem
       integer :: m, p_i, i, n_mat
+      real(wp), allocatable :: st_init(:)
 
       if (any(mat < 1 .or. mat > size(materials))) then
          problem = input_error("assign_particles", "a particle has a material that does not exist")
@@ -50,14 +53,17 @@ contains
       do m = 1, size(materials)
          n_mat = count(mat == m)
          deallocate(materials(m)%p_id, materials(m)%state)
-         allocate(materials(m)%p_id(n_mat), materials(m)%state(materials(m)%n_state, n_mat))
+         allocate(materials(m)%p_id(n_mat), materials(m)%state(n_mat, materials(m)%n_state))
+         if (allocated(st_init)) deallocate(st_init)
+         allocate(st_init(materials(m)%n_state))
 
          i = 0
          do p_i = 1, size(mat)
             if (mat(p_i) /= m) cycle
             i = i + 1
             materials(m)%p_id(i) = p_i
-            call materials(m)%model%initial_state(materials(m)%state(:, i))
+            call materials(m)%model%initial_state(st_init)
+            if (materials(m)%n_state > 0) materials(m)%state(i, :) = st_init
          end do
       end do
    end subroutine assign_particles
@@ -66,9 +72,9 @@ contains
       !! New stress and state of every particle, from its strain increment and its material model.
       !! A particle whose update fails keeps its old stress and state; the others are updated as usual.
       type(material_t), intent(inout) :: materials(:)
-      real(wp), intent(in)    :: deps(:,:)   !! particle strain increments (6, np), tension positive
+      real(wp), intent(in)    :: deps(:,:)   !! particle strain increments (np, 6), tension positive
       character(*), intent(in) :: method     !! an INTEGRATION_* constant of critical-soil-models
-      real(wp), intent(inout) :: sig(:,:)    !! particle stresses (6, np), tension positive
+      real(wp), intent(inout) :: sig(:,:)    !! particle stresses (np, 6), tension positive
       type(integrator_params_t), intent(in), optional :: iparams
          !! tolerances and limits; its ftol is in the units of sig. Left out: the defaults of critical-soil-models
       type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops, after the update, on an error
@@ -77,19 +83,42 @@ contains
 
       ! Local variables
       type(mpm_status_t) :: problem
-      integer :: m, i, p_i
+      integer :: m, i, p_i, ns, k
       integer, allocatable :: code(:)   ! of every particle
-
-      allocate(code(size(sig, 2)), source=CSM_OK)
+      real(wp) :: sig_p(6), deps_p(6), st_p(MAX_STATE)
 
       do m = 1, size(materials)
+         if (materials(m)%n_state > MAX_STATE) then
+            problem = input_error("update_stress", "material n_state exceeds MAX_STATE")
+            call report(problem, status)
+            return
+         end if
+      end do
+
+      allocate(code(size(sig, 1)), source=CSM_OK)
+
+      do m = 1, size(materials)
+         ns = materials(m)%n_state
          ! The particles are independent: each one only changes its own stress and state, so the compiler may run them in
          ! any order or in parallel. This needs integrate_stress to be pure
-         do concurrent (i = 1:size(materials(m)%p_id)) local(p_i)
+         do concurrent (i = 1:size(materials(m)%p_id)) local(p_i, k, sig_p, deps_p, st_p)
             p_i = materials(m)%p_id(i)
+            do k = 1, 6
+               sig_p(k)  = sig(p_i, k)
+               deps_p(k) = deps(p_i, k)
+            end do
+            do k = 1, ns
+               st_p(k) = materials(m)%state(i, k)
+            end do
 
-            ! Stress and strain are stored for all the particles (column p_i), the state only for this material's (column i)
-            call integrate_stress(materials(m)%model, sig(:, p_i), materials(m)%state(:, i), deps(:, p_i), method, iparams, code(p_i))
+            call integrate_stress(materials(m)%model, sig_p, st_p(1:ns), deps_p, method, iparams, code(p_i))
+
+            do k = 1, 6
+               sig(p_i, k) = sig_p(k)
+            end do
+            do k = 1, ns
+               materials(m)%state(i, k) = st_p(k)
+            end do
          end do
       end do
 

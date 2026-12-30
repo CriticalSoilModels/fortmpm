@@ -42,14 +42,14 @@ contains
       !! PIC takes the grid velocity, FLIP adds dt times the acceleration, the blend is in between.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), x_new(2, np), v_old(2, np), v_pic(2, np), v_flip(2, np), v_blend(2, np), v_grid(2, np)
+      real(wp) :: xp(np, 2), x_new(np, 2), v_old(np, 2), v_pic(np, 2), v_flip(np, 2), v_blend(np, 2), v_grid(np, 2)
       integer  :: b
 
       do b = 1, size(bases)
          call random_case(bases(b), grid, xp)
          grid%vel = linear_field(grid, v0, grad)
          grid%acc = linear_field(grid, v0, grad)   ! the same field, so FLIP must add dt times it
-         v_grid = spread(v0, 2, np) + matmul(grad, xp)
+         v_grid = spread(v0, 1, np) + matmul(xp, transpose(grad))
          call random_number(v_old)
 
          v_pic = 99.0_wp   ! PIC must not use the old velocity
@@ -81,7 +81,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: expected(6) = dt*[0.2_wp, -0.1_wp, 0.0_wp, 1.1_wp, 0.0_wp, 0.0_wp]
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np), domega(np)
+      real(wp) :: xp(np, 2), deps(np, 6), eps(np, 6), volp(np), domega(np)
       integer  :: b
 
       do b = 1, size(bases)
@@ -92,9 +92,9 @@ contains
          volp = 2.0_wp
          call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
 
-         write(error_unit, '(a, i0, a, 6f8.4)') "       basis ", bases(b), ", deps got      ", deps(:, 1)
+         write(error_unit, '(a, i0, a, 6f8.4)') "       basis ", bases(b), ", deps got      ", deps(1, :)
          write(error_unit, '(a, 6f8.4)')        "                deps expected ", expected
-         call check(error, all(abs(deps - spread(expected, 2, np)) < tol), "wrong strain increment")
+         call check(error, all(abs(deps - spread(expected, 1, np)) < tol), "wrong strain increment")
          if (allocated(error)) return
          call check(error, all(abs(eps - 1.0_wp - deps) < tol), "the increment was not added to the total strain")
          if (allocated(error)) return
@@ -108,7 +108,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: turn(2, 2) = reshape([0.0_wp, 0.6_wp, -0.6_wp, 0.0_wp], [2, 2])
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np), domega(np)
+      real(wp) :: xp(np, 2), deps(np, 6), eps(np, 6), volp(np), domega(np)
       integer  :: b
 
       do b = 1, size(bases)
@@ -149,9 +149,9 @@ contains
          call create_particles(block, x_min=centre - 1, length=[2.0_wp, 2.0_wp], np=[4, 4], rho=1.0_wp)
          grid%vel = linear_field(grid, -matmul(turn, centre), turn)   ! 1 rad/s about the centre
          block%sig = 0.0_wp
-         block%sig(1, :) = -10.0_wp
-         block%sig(2, :) = -20.0_wp
-         block%sig(3, :) =  -5.0_wp
+         block%sig(:, 1) = -10.0_wp
+         block%sig(:, 2) = -20.0_wp
+         block%sig(:, 3) =  -5.0_wp
          small = [-10.0_wp, -20.0_wp, 0.0_wp]
          dw    = angle/n
          do step = 1, n
@@ -159,18 +159,18 @@ contains
                                block%eps, block%vol, block%domega)
             call rotate_stress(block%domega, block%sig)
             call move_particles(grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dw, block%x)
-            if (step == n/2) half = block%sig(:, 1)
+            if (step == n/2) half = block%sig(1, :)
             old   = small
             small = old + dw*[-2*old(3), 2*old(3), old(1) - old(2)]
          end do
 
          write(error_unit, '(a, i0, a, 3f12.6)') "       basis ", bases(b), ", 11, 22, 12 after 90 degrees: ", &
-            block%sig([1, 2, 4], 1)
+            block%sig(1, [1, 2, 4])
          write(error_unit, '(a, 3f12.6)') "                small angle formula: ", small
          call check(error, all(abs(half - [-15.0_wp, -15.0_wp, -5.0_wp, 5.0_wp, 0.0_wp, 0.0_wp]) < 1.0e-10_wp), &
                     "wrong stress after 45 degrees")
          if (allocated(error)) return
-         call check(error, all(abs(block%sig - spread([-20.0_wp, -10.0_wp, -5.0_wp, 0.0_wp, 0.0_wp, 0.0_wp], 2, block%np)) &
+         call check(error, all(abs(block%sig - spread([-20.0_wp, -10.0_wp, -5.0_wp, 0.0_wp, 0.0_wp, 0.0_wp], 1, block%np)) &
                                < 1.0e-10_wp), "the stresses must swap after 90 degrees")
          if (allocated(error)) return
          call check(error, all(abs(small - [-20.0_wp, -10.0_wp, 0.0_wp]) < 0.05_wp), "the small angle formula must be close")
@@ -193,19 +193,19 @@ contains
          do s = 1, 2
             call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=1.0_wp, n_cells=[10, 10], basis=bases(b))
             call create_particles(block, x_min=[1.0_wp, 1.0_wp], length=[8.0_wp, 8.0_wp], np=[16, 16], rho=1.0e9_wp)
-            block%vel(1, :) = -spin*(block%x(2, :) - 5)
-            block%vel(2, :) =  spin*(block%x(1, :) - 5)
-            block%sig(1, :) = -10.0_wp
-            block%sig(2, :) = -20.0_wp
+            block%vel(:, 1) = -spin*(block%x(:, 2) - 5)
+            block%vel(:, 2) =  spin*(block%x(:, 1) - 5)
+            block%sig(:, 1) = -10.0_wp
+            block%sig(:, 2) = -20.0_wp
             call map_to_grid(grid, block)
             call solve_grid(grid, step_dt)
             call map_to_particles(grid, block, step_dt, trim(merge("usl ", "musl", s == 1)), 1.0_wp)
 
-            is_inner = all(abs(block%x_start - 5) < 1, dim=1)
+            is_inner = all(abs(block%x_start - 5) < 1, dim=2)
             expected = 5*sin(2*spin*step_dt)
             write(error_unit, '(a, i0, a, 2f12.8)') "       basis ", bases(b), ", shear stress, and expected: ", &
-               sum(block%sig(4, :), mask=is_inner)/count(is_inner), expected
-            call check(error, count(is_inner) == 16 .and. all(abs(block%sig(4, :) - expected) < 1.0e-6_wp .or. .not. is_inner), &
+               sum(block%sig(:, 4), mask=is_inner)/count(is_inner), expected
+            call check(error, count(is_inner) == 16 .and. all(abs(block%sig(:, 4) - expected) < 1.0e-6_wp .or. .not. is_inner), &
                        "step_motion must turn the stress")
             if (allocated(error)) return
          end do
@@ -215,12 +215,12 @@ contains
    subroutine test_rotate_3d(error)
       !! Every particle gets its own angle. In 3D, about z it must match 2D, and 90 degrees about x takes y to z.
       type(error_type), allocatable, intent(out) :: error
-      real(wp) :: sig(6, np), sig_2d(6, np), sig_3d(6, np), domega(np), domega_3d(3, np)
+      real(wp) :: sig(np, 6), sig_2d(np, 6), sig_3d(np, 6), domega(np), domega_3d(np, 3)
 
       call random_number(sig)
       call random_number(domega)
       domega_3d       = 0.0_wp
-      domega_3d(3, :) = domega
+      domega_3d(:, 3) = domega
       sig_2d = sig
       sig_3d = sig
       call rotate_stress(domega, sig_2d)
@@ -231,10 +231,10 @@ contains
       if (allocated(error)) return
 
       domega_3d       = 0.0_wp
-      domega_3d(1, :) = 0.5_wp*acos(-1.0_wp)
-      sig_3d = spread([-10.0_wp, -20.0_wp, -5.0_wp, 0.0_wp, 0.0_wp, 0.0_wp], 2, np)
+      domega_3d(:, 1) = 0.5_wp*acos(-1.0_wp)
+      sig_3d = spread([-10.0_wp, -20.0_wp, -5.0_wp, 0.0_wp, 0.0_wp, 0.0_wp], 1, np)
       call rotate_stress(domega_3d, sig_3d)
-      call check(error, all(abs(sig_3d - spread([-10.0_wp, -5.0_wp, -20.0_wp, 0.0_wp, 0.0_wp, 0.0_wp], 2, np)) < 1.0e-10_wp), &
+      call check(error, all(abs(sig_3d - spread([-10.0_wp, -5.0_wp, -20.0_wp, 0.0_wp, 0.0_wp, 0.0_wp], 1, np)) < 1.0e-10_wp), &
                  "90 degrees about x must swap 22 and 33")
    end subroutine test_rotate_3d
 
@@ -243,7 +243,7 @@ contains
       !! dt sum_i f_i.v_i = -sum_p V_p sig_p.deps_p. Only true if the shear strain is the engineering one.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np), domega(np), vol_old(np), sig(6, np), work_grid, work_p
+      real(wp) :: xp(np, 2), deps(np, 6), eps(np, 6), volp(np), domega(np), vol_old(np), sig(np, 6), work_grid, work_p
       integer  :: b, p_i
 
       do b = 1, size(bases)
@@ -261,7 +261,7 @@ contains
          work_grid = dt*sum(grid%f*grid%vel)
          work_p    = 0.0_wp
          do p_i = 1, np
-            work_p = work_p + vol_old(p_i)*sum(sig(:, p_i)*deps(:, p_i))
+            work_p = work_p + vol_old(p_i)*sum(sig(p_i, :)*deps(p_i, :))
          end do
          write(error_unit, '(a, i0, a, f12.8, a, f12.8)') "       basis ", bases(b), ", work: forces ", work_grid, &
             ", particles ", work_p
@@ -274,7 +274,7 @@ contains
       !! Every row of nodes with the same random velocities in x and none in y: each particle must get the 1D strain.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, np), deps(6, np), eps(6, np), volp(np), domega(np), deps_1d(6, np), eps_1d(6, np), vol_1d(np)
+      real(wp) :: xp(np, 2), deps(np, 6), eps(np, 6), volp(np), domega(np), deps_1d(np, 6), eps_1d(np, 6), vol_1d(np)
       real(wp), allocatable :: v_row(:)
       integer  :: b, j
 
@@ -292,7 +292,7 @@ contains
          volp    = 1.0_wp
          vol_1d  = 1.0_wp
          call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
-         call update_strain_1d(xp(1, :), grid%x_node_1(1), grid%h, grid%n_x, grid%basis, v_row, dt, deps_1d, eps_1d, vol_1d)
+         call update_strain_1d(xp(:, 1), grid%x_node_1(1), grid%h, grid%n_x, grid%basis, v_row, dt, deps_1d, eps_1d, vol_1d)
          call check(error, all(abs(deps - deps_1d) < tol) .and. all(abs(volp - vol_1d) < tol), "not the same as in 1D")
          if (allocated(error)) return
       end do
@@ -307,8 +307,8 @@ contains
 
       call create_grid(grid, x_min=[-1.3_wp, 0.4_wp], h=0.37_wp, n_cells=[7, 4], basis=basis)
       call random_number(xp)
-      do p_i = 1, size(xp, 2)
-         xp(:, p_i) = grid%x_min + xp(:, p_i)*(grid%x_max - grid%x_min)
+      do p_i = 1, size(xp, 1)
+         xp(p_i, :) = grid%x_min + xp(p_i, :)*(grid%x_max - grid%x_min)
       end do
    end subroutine random_case
 

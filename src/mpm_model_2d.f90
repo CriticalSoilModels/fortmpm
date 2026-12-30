@@ -71,21 +71,22 @@ module mod_mpm_model_2d
    end type grid_2d_t
 
    type :: particles_2d_t
-      !! Stress and strain have six components, first index, in the order 11, 22, 33, 12, 13, 23, with the engineering
-      !! shear strain. Plane strain: x = 1, y = 2, z = 3. Axisymmetric: r = 1, z = 2, theta = 3.
+      !! Multi-component particle arrays use (np, ncomp) ordering so particle index is stride-1 (GPU-coalesced).
+      !! Stress and strain have six components in the order 11, 22, 33, 12, 13, 23, with the engineering shear strain.
+      !! Plane strain: x = 1, y = 2, z = 3. Axisymmetric: r = 1, z = 2, theta = 3.
       integer :: np                          !! number of particles
       integer :: geometry = GEOM_PLANE_STRAIN !! GEOM_PLANE_STRAIN or GEOM_AXISYMMETRIC
-      real(wp), allocatable :: x(:,:)        !! positions (2, np)
-      real(wp), allocatable :: x_start(:,:)  !! positions at the start of the run (2, np)
+      real(wp), allocatable :: x(:,:)        !! positions (np, 2)
+      real(wp), allocatable :: x_start(:,:)  !! positions at the start of the run (np, 2)
       real(wp), allocatable :: m(:)          !! masses (per metre in z for plane strain; full 2*pi ring for axisymmetric)
-      real(wp), allocatable :: vel(:,:)      !! velocities (2, np)
+      real(wp), allocatable :: vel(:,:)      !! velocities (np, 2)
       real(wp), allocatable :: vol(:)        !! volumes (per metre in z for plane strain; full 2*pi ring for axisymmetric)
-      real(wp), allocatable :: eps(:,:)      !! total strains (6, np), tension positive
-      real(wp), allocatable :: deps(:,:)     !! strain increments of the last step (6, np)
+      real(wp), allocatable :: eps(:,:)      !! total strains (np, 6), tension positive
+      real(wp), allocatable :: deps(:,:)     !! strain increments of the last step (np, 6)
       real(wp), allocatable :: domega(:)     !! angles turned in the last step, radians, positive anticlockwise
-      real(wp), allocatable :: sig(:,:)      !! stresses (6, np), tension positive
+      real(wp), allocatable :: sig(:,:)      !! stresses (np, 6), tension positive
       integer,  allocatable :: mat(:)        !! material numbers, 1 unless changed
-      real(wp), allocatable :: f_ext(:,:)    !! external forces (2, np), per metre in z
+      real(wp), allocatable :: f_ext(:,:)    !! external forces (np, 2), per metre in z
    end type particles_2d_t
 
 contains
@@ -240,13 +241,13 @@ contains
       call report(problem, status)
       if (problem%failed()) return
 
-      allocate(x(2, np(1)*np(2)))
+      allocate(x(np(1)*np(2), 2))
       p_i = 0
       do j = 1, np(2)
          do i = 1, np(1)
             p_i = p_i + 1
-            x(1, p_i) = x_min(1) + (real(i, wp) - 0.5_wp)*length(1)/np(1)
-            x(2, p_i) = x_min(2) + (real(j, wp) - 0.5_wp)*length(2)/np(2)
+            x(p_i, 1) = x_min(1) + (real(i, wp) - 0.5_wp)*length(1)/np(1)
+            x(p_i, 2) = x_min(2) + (real(j, wp) - 0.5_wp)*length(2)/np(2)
          end do
       end do
       call create_particles_at_points(particles, x, (length(1)/np(1))*(length(2)/np(2)), rho, status)
@@ -256,7 +257,7 @@ contains
       !! Equal particles at the given positions, for any shape and for several bodies: put their points in one array.
       !! At rest, free of stress and with no external force, as for a rectangle.
       type(particles_2d_t), intent(out) :: particles
-      real(wp), intent(in) :: x(:,:)   !! positions (2, np)
+      real(wp), intent(in) :: x(:,:)   !! positions (np, 2)
       real(wp), intent(in) :: vol      !! volume of each particle, per metre in z in plane strain
       real(wp), intent(in) :: rho      !! density
       type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
@@ -264,9 +265,9 @@ contains
       type(mpm_status_t) :: problem
       integer :: n
 
-      n = size(x, 2)
-      if (size(x, 1) /= 2 .or. n < 1) then
-         problem = input_error("create_particles", "x must be (2, np), with at least one particle")
+      n = size(x, 1)
+      if (size(x, 2) /= 2 .or. n < 1) then
+         problem = input_error("create_particles", "x must be (np, 2), with at least one particle")
       else if (.not. vol > 0.0_wp) then
          problem = input_error("create_particles", "vol must be positive")
       else if (.not. rho > 0.0_wp) then
@@ -277,16 +278,16 @@ contains
 
       particles%np       = n
       particles%geometry = GEOM_PLANE_STRAIN
-      allocate(particles%x(2, n), source = x)
-      allocate(particles%x_start(2, n), source = x)
+      allocate(particles%x(n, 2), source = x)
+      allocate(particles%x_start(n, 2), source = x)
       allocate(particles%vol(n), source = vol)
       allocate(particles%m(n), source = rho*vol)
-      allocate(particles%vel(2, n), source = 0.0_wp)
-      allocate(particles%eps(6, n), source = 0.0_wp)
-      allocate(particles%deps(6, n), source = 0.0_wp)
+      allocate(particles%vel(n, 2), source = 0.0_wp)
+      allocate(particles%eps(n, 6), source = 0.0_wp)
+      allocate(particles%deps(n, 6), source = 0.0_wp)
       allocate(particles%domega(n), source = 0.0_wp)
-      allocate(particles%sig(6, n), source = 0.0_wp)
-      allocate(particles%f_ext(2, n), source = 0.0_wp)
+      allocate(particles%sig(n, 6), source = 0.0_wp)
+      allocate(particles%f_ext(n, 2), source = 0.0_wp)
       allocate(particles%mat(n), source = 1)
    end subroutine create_particles_at_points
 
@@ -316,13 +317,13 @@ contains
       call report(problem, status)
       if (problem%failed()) return
 
-      allocate(x(2, np(1)*np(2)))
+      allocate(x(np(1)*np(2), 2))
       p_i = 0
       do j = 1, np(2)
          do i = 1, np(1)
             p_i = p_i + 1
-            x(1, p_i) = x_min(1) + (real(i, wp) - 0.5_wp)*length(1)/np(1)
-            x(2, p_i) = x_min(2) + (real(j, wp) - 0.5_wp)*length(2)/np(2)
+            x(p_i, 1) = x_min(1) + (real(i, wp) - 0.5_wp)*length(1)/np(1)
+            x(p_i, 2) = x_min(2) + (real(j, wp) - 0.5_wp)*length(2)/np(2)
          end do
       end do
       call create_particles_axisymmetric_at_points(particles, x, (length(1)/np(1))*(length(2)/np(2)), rho, status)
@@ -332,7 +333,7 @@ contains
       !! Axisymmetric ring particles at the given (r, z) points, each with cross-sectional area `area` in the r-z plane.
       !! Volume of particle p is 2*pi*r_p*area, mass is rho*vol_p.
       type(particles_2d_t), intent(out) :: particles
-      real(wp), intent(in) :: x(:,:)   !! positions (2, np): row 1 = r > 0, row 2 = z
+      real(wp), intent(in) :: x(:,:)   !! positions (np, 2): col 1 = r > 0, col 2 = z
       real(wp), intent(in) :: area     !! cross-sectional area dr*dz of each particle in the r-z plane
       real(wp), intent(in) :: rho      !! density
       type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
@@ -340,10 +341,10 @@ contains
       type(mpm_status_t) :: problem
       integer :: n
 
-      n = size(x, 2)
-      if (size(x, 1) /= 2 .or. n < 1) then
-         problem = input_error("create_particles_axisymmetric", "x must be (2, np), with at least one particle")
-      else if (.not. all(x(1, :) > 0.0_wp)) then
+      n = size(x, 1)
+      if (size(x, 2) /= 2 .or. n < 1) then
+         problem = input_error("create_particles_axisymmetric", "x must be (np, 2), with at least one particle")
+      else if (.not. all(x(:, 1) > 0.0_wp)) then
          problem = input_error("create_particles_axisymmetric", "every particle radius r must be > 0")
       else if (.not. area > 0.0_wp) then
          problem = input_error("create_particles_axisymmetric", "area must be positive")
@@ -355,16 +356,16 @@ contains
 
       particles%np       = n
       particles%geometry = GEOM_AXISYMMETRIC
-      allocate(particles%x(2, n), source = x)
-      allocate(particles%x_start(2, n), source = x)
-      allocate(particles%vol(n), source = 2.0_wp * PI * x(1,:) * area)
+      allocate(particles%x(n, 2), source = x)
+      allocate(particles%x_start(n, 2), source = x)
+      allocate(particles%vol(n), source = 2.0_wp * PI * x(:, 1) * area)
       allocate(particles%m(n), source = rho * particles%vol)
-      allocate(particles%vel(2, n), source = 0.0_wp)
-      allocate(particles%eps(6, n), source = 0.0_wp)
-      allocate(particles%deps(6, n), source = 0.0_wp)
+      allocate(particles%vel(n, 2), source = 0.0_wp)
+      allocate(particles%eps(n, 6), source = 0.0_wp)
+      allocate(particles%deps(n, 6), source = 0.0_wp)
       allocate(particles%domega(n), source = 0.0_wp)
-      allocate(particles%sig(6, n), source = 0.0_wp)
-      allocate(particles%f_ext(2, n), source = 0.0_wp)
+      allocate(particles%sig(n, 6), source = 0.0_wp)
+      allocate(particles%f_ext(n, 2), source = 0.0_wp)
       allocate(particles%mat(n), source = 1)
    end subroutine create_particles_axisymmetric_at_points
 
@@ -372,7 +373,7 @@ contains
       !! The points of a square pattern that lie inside a disk. Each stands for an area of spacing**2.
       real(wp), intent(in) :: centre(2), radius
       real(wp), intent(in) :: spacing          !! distance between points
-      real(wp), allocatable :: x(:,:)          !! positions (2, number of points)
+      real(wp), allocatable :: x(:,:)          !! positions (number of points, 2)
 
       real(wp) :: d(2)
       integer  :: i, j, k, n, pass
@@ -385,10 +386,10 @@ contains
                d = (real([i, j], wp) - 0.5_wp)*spacing
                if (sum(d**2) > radius**2) cycle
                k = k + 1
-               if (pass == 2) x(:, k) = centre + d
+               if (pass == 2) x(k, :) = centre + d
             end do
          end do
-         if (pass == 1) allocate(x(2, k))
+         if (pass == 1) allocate(x(k, 2))
       end do
    end function disk_points
 
@@ -498,13 +499,15 @@ contains
       type(grid_2d_t),      intent(in) :: grid
       type(particles_2d_t), intent(in) :: particles
       logical, allocatable :: outside(:)   ! allocated, because many particles would not fit on the stack
-      integer :: p_i
+      integer  :: p_i
+      real(wp) :: x_p(2)
 
       allocate(outside(particles%np))
-      do concurrent (p_i = 1:particles%np)
-         outside(p_i) = .not. all(is_inside(particles%x(:, p_i), grid%x_min, grid%x_max))
+      do concurrent (p_i = 1:particles%np) local(x_p)
+         x_p(1) = particles%x(p_i, 1); x_p(2) = particles%x(p_i, 2)
+         outside(p_i) = .not. all(is_inside(x_p, grid%x_min, grid%x_max))
          if (particles%geometry == GEOM_AXISYMMETRIC) then
-            outside(p_i) = outside(p_i) .or. (.not. particles%x(1, p_i) > 0.0_wp)
+            outside(p_i) = outside(p_i) .or. (.not. x_p(1) > 0.0_wp)
          end if
       end do
    end function is_outside

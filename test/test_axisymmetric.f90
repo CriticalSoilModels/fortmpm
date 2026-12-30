@@ -72,7 +72,7 @@ contains
       integer :: b, n_p
 
       n_p = 40
-      allocate(xp(2, n_p), deps(6, n_p), eps(6, n_p), volp(n_p), domega(n_p))
+      allocate(xp(n_p, 2), deps(n_p, 6), eps(n_p, 6), volp(n_p), domega(n_p))
 
       do b = 1, size(bases)
          call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=0.5_wp, n_cells=[6, 4], basis=bases(b))
@@ -85,9 +85,9 @@ contains
          call update_strain_axisymmetric(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, &
                                          deps, eps, volp, domega)
 
-         write(error_unit, '(a, i0, a, 6f8.4)') "       basis ", bases(b), ", deps got      ", deps(:, 1)
+         write(error_unit, '(a, i0, a, 6f8.4)') "       basis ", bases(b), ", deps got      ", deps(1, :)
          write(error_unit, '(a, 6f8.4)')        "                deps expected ", expected
-         call check(error, all(abs(deps - spread(expected, 2, n_p)) < tol), "wrong strain increment")
+         call check(error, all(abs(deps - spread(expected, 1, n_p)) < tol), "wrong strain increment")
          if (allocated(error)) return
          call check(error, all(abs(eps - (1.0_wp + deps)) < tol), "deps was not added to eps")
          if (allocated(error)) return
@@ -105,19 +105,19 @@ contains
       real(wp), parameter :: a = 0.2_wp, b_c = 0.5_wp, c_c = -0.3_wp, d = 0.1_wp, dt = 0.05_wp
       real(wp), parameter :: grad(2, 2) = reshape([a, c_c, b_c, d], [2, 2])
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, 25), deps(6, 25), eps(6, 25), volp(25), domega(25)
-      real(wp) :: exp_deps(6, 25), exp_vol(25), v_r
+      real(wp) :: xp(25, 2), deps(25, 6), eps(25, 6), volp(25), domega(25)
+      real(wp) :: exp_deps(25, 6), exp_vol(25), v_r
       integer  :: b, p_i
 
       call sample_points(xp, [0.2_wp, 0.1_wp], [2.8_wp, 1.9_wp])
       exp_deps = 0.0_wp
-      do p_i = 1, size(xp, 2)
-         v_r = v0(1) + a*xp(1, p_i) + b_c*xp(2, p_i)
-         exp_deps(1, p_i) = dt*a
-         exp_deps(2, p_i) = dt*d
-         exp_deps(3, p_i) = dt*v_r/xp(1, p_i)
-         exp_deps(4, p_i) = dt*(b_c + c_c)
-         exp_vol(p_i)     = 3.0_wp*(1.0_wp + exp_deps(1, p_i) + exp_deps(2, p_i) + exp_deps(3, p_i))
+      do p_i = 1, size(xp, 1)
+         v_r = v0(1) + a*xp(p_i, 1) + b_c*xp(p_i, 2)
+         exp_deps(p_i, 1) = dt*a
+         exp_deps(p_i, 2) = dt*d
+         exp_deps(p_i, 3) = dt*v_r/xp(p_i, 1)
+         exp_deps(p_i, 4) = dt*(b_c + c_c)
+         exp_vol(p_i)     = 3.0_wp*(1.0_wp + exp_deps(p_i, 1) + exp_deps(p_i, 2) + exp_deps(p_i, 3))
       end do
 
       do b = 1, size(bases)
@@ -142,16 +142,16 @@ contains
    subroutine test_force_one_particle(error)
       !! One particle in a unit cell [1,2] x [0,1] at (r=1.25, z=0.5), vol=2, sig=[10, 20, 30, 5, 0, 0].
       type(error_type), allocatable, intent(out) :: error
-      real(wp), parameter :: xp(2, 1)  = reshape([1.25_wp, 0.5_wp], [2, 1])
+      real(wp), parameter :: xp(1, 2)  = reshape([1.25_wp, 0.5_wp], [1, 2])
       real(wp), parameter :: volp(1)   = [2.0_wp]
-      real(wp), parameter :: sig(6, 1) = reshape([10.0_wp, 20.0_wp, 30.0_wp, 5.0_wp, 0.0_wp, 0.0_wp], [6, 1])
+      real(wp), parameter :: sig(1, 6) = reshape([10.0_wp, 20.0_wp, 30.0_wp, 5.0_wp, 0.0_wp, 0.0_wp], [1, 6])
       real(wp), parameter :: shp(4)    = [0.375_wp, 0.125_wp, 0.375_wp, 0.125_wp]
       real(wp), parameter :: dndr(4)   = [-0.5_wp,  0.5_wp,  -0.5_wp,  0.5_wp]
       real(wp), parameter :: dndz(4)   = [-0.75_wp, -0.25_wp, 0.75_wp, 0.25_wp]
       real(wp) :: f_got(2, 4), f_exp(2, 4)
 
-      f_exp(1, :) = -volp(1)*(dndr*sig(1, 1) + dndz*sig(4, 1) + (shp/xp(1, 1))*sig(3, 1))
-      f_exp(2, :) = -volp(1)*(dndr*sig(4, 1) + dndz*sig(2, 1))
+      f_exp(1, :) = -volp(1)*(dndr*sig(1, 1) + dndz*sig(1, 4) + (shp/xp(1, 1))*sig(1, 3))
+      f_exp(2, :) = -volp(1)*(dndr*sig(1, 4) + dndz*sig(1, 2))
 
       call internal_force_axisymmetric(xp, volp, sig, [1.0_wp, 0.0_wp], 1.0_wp, 2, 2, BASIS_LINEAR, f_got)
       write(error_unit, '(a, 4f9.4)') "       f_r got     ", f_got(1, :)
@@ -172,7 +172,7 @@ contains
 
       call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=1.0_wp, n_cells=[4, 4], basis=BASIS_LINEAR)
       call create_particles_axisymmetric(cyl, x_min=[0.0_wp, 0.0_wp], length=[4.0_wp, 4.0_wp], np=[8, 8], rho=1.0_wp)
-      cyl%sig(1:3, :) = -100.0_wp
+      cyl%sig(:, 1:3) = -100.0_wp
 
       call internal_force_axisymmetric(cyl%x, cyl%vol, cyl%sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
 
@@ -198,7 +198,7 @@ contains
       real(wp), parameter :: dt = 0.07_wp
       integer,  parameter :: n_p = 80
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, n_p), volp(n_p), sig(6, n_p), deps(6, n_p), eps(6, n_p), domega(n_p)
+      real(wp) :: xp(n_p, 2), volp(n_p), sig(n_p, 6), deps(n_p, 6), eps(n_p, 6), domega(n_p)
       real(wp) :: work_raw, work_folded, work_particles
       logical, allocatable :: is_ghost(:)
       integer :: b, j, wall_n
@@ -207,8 +207,8 @@ contains
       call random_number(volp)
       volp = 0.5_wp + volp
       sig = 0.0_wp
-      call random_number(sig(1:4, :))
-      sig(1:4, :) = 20.0_wp*(sig(1:4, :) - 0.5_wp)
+      call random_number(sig(:, 1:4))
+      sig(:, 1:4) = 20.0_wp*(sig(:, 1:4) - 0.5_wp)
 
       do b = 1, size(bases)
          call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=0.5_wp, n_cells=[6, 4], basis=bases(b))
@@ -229,10 +229,10 @@ contains
          call update_strain_axisymmetric(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, &
                                          deps, eps, volp, domega)
          ! Undo volume change since virtual work uses the start-of-step volume
-         volp = volp / (1.0_wp + deps(1, :) + deps(2, :) + deps(3, :))
+         volp = volp / (1.0_wp + deps(:, 1) + deps(:, 2) + deps(:, 3))
 
          work_raw       = sum(grid%f * grid%vel) * dt
-         work_particles = -sum(volp * sum(sig * deps, dim=1))
+         work_particles = -sum(volp * sum(sig * deps, dim=2))
 
          ! Fold ghosts and check that work over active (non-folded) nodes still matches
          grid%mass = 0.0_wp
@@ -289,7 +289,7 @@ contains
          call set_wall(g2, "right", "roller")
          call set_wall(g2, "bottom", "fixed")
          call create_particles_axisymmetric(p2, x_min=[0.0_wp, 0.0_wp], length=[radius, height], np=[n_r, n_z], rho=rho)
-         p2%f_ext(2, :) = -p2%m*g_grav
+         p2%f_ext(:, 2) = -p2%m*g_grav
          call create_material(mat2(1), linear_elastic_model(G=shear_g, nu=nu))
          call assign_particles(mat2, p2%mat)
 
@@ -311,10 +311,10 @@ contains
          do j = 1, n_z
             do i = 1, n_r
                idx = (j - 1)*n_r + i
-               max_z_err   = max(max_z_err,   abs(p2%x(2, idx)   - p1%x(j)))
-               max_szz_err = max(max_szz_err, abs(p2%sig(2, idx) - p1%sig(1, j)))
-               max_srr_err = max(max_srr_err, abs(p2%sig(1, idx) - p1%sig(2, j)))
-               max_stt_err = max(max_stt_err, abs(p2%sig(3, idx) - p1%sig(3, j)))
+               max_z_err   = max(max_z_err,   abs(p2%x(idx, 2)   - p1%x(j)))
+               max_szz_err = max(max_szz_err, abs(p2%sig(idx, 2) - p1%sig(j, 1)))
+               max_srr_err = max(max_srr_err, abs(p2%sig(idx, 1) - p1%sig(j, 2)))
+               max_stt_err = max(max_stt_err, abs(p2%sig(idx, 3) - p1%sig(j, 3)))
             end do
          end do
 
@@ -359,12 +359,12 @@ contains
       integer :: k, n
       real(wp) :: s, t
 
-      n = size(xp, 2)
+      n = size(xp, 1)
       do k = 1, n
          s = modulo(real(k, wp)*0.61803398875_wp, 1.0_wp)
          t = modulo(real(k, wp)*0.38196601125_wp + 0.17_wp, 1.0_wp)
-         xp(1, k) = lo(1) + s*(hi(1) - lo(1))
-         xp(2, k) = lo(2) + t*(hi(2) - lo(2))
+         xp(k, 1) = lo(1) + s*(hi(1) - lo(1))
+         xp(k, 2) = lo(2) + t*(hi(2) - lo(2))
       end do
    end subroutine sample_points
 

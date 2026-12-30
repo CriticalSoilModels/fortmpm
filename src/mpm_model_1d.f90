@@ -64,7 +64,7 @@ module mod_mpm_model_1d
    end type grid_1d_t
 
    type :: particles_1d_t
-      !! Stress and strain have six components, first index, in the order 11, 22, 33, 12, 13, 23.
+      !! Stress and strain have six components, second index (np, 6), in the order 11, 22, 33, 12, 13, 23.
       !! The 1D axis is direction 1.
       integer :: np                          !! number of particles
       real(wp), allocatable :: x(:)          !! positions
@@ -72,9 +72,9 @@ module mod_mpm_model_1d
       real(wp), allocatable :: m(:)          !! masses
       real(wp), allocatable :: vel(:)        !! velocities
       real(wp), allocatable :: vol(:)        !! volumes, for a unit cross-section
-      real(wp), allocatable :: eps(:,:)      !! total strains, tension positive
-      real(wp), allocatable :: deps(:,:)     !! strain increments of the last step
-      real(wp), allocatable :: sig(:,:)      !! stresses, tension positive
+      real(wp), allocatable :: eps(:,:)      !! total strains (np, 6), tension positive
+      real(wp), allocatable :: deps(:,:)     !! strain increments of the last step (np, 6)
+      real(wp), allocatable :: sig(:,:)      !! stresses (np, 6), tension positive
       integer,  allocatable :: mat(:)        !! material numbers, 1 unless changed
       real(wp), allocatable :: f_ext(:)      !! external forces, positive along +x
    end type particles_1d_t
@@ -172,9 +172,9 @@ contains
       allocate(particles%vol(np), source = length/np)
       allocate(particles%m(np), source = rho*(length/np))
       allocate(particles%vel(np), source = 0.0_wp)
-      allocate(particles%eps(6, np), source = 0.0_wp)
-      allocate(particles%deps(6, np), source = 0.0_wp)
-      allocate(particles%sig(6, np), source = 0.0_wp)
+      allocate(particles%eps(np, 6), source = 0.0_wp)
+      allocate(particles%deps(np, 6), source = 0.0_wp)
+      allocate(particles%sig(np, 6), source = 0.0_wp)
       allocate(particles%f_ext(np), source = 0.0_wp)
       allocate(particles%mat(np), source = 1)
    end subroutine create_particles_1d
