@@ -1546,4 +1546,15 @@ One run each, plots included. The other small ones also were fastest on one thre
 - Test suite `test/test_axisymmetric.f90` added (7 tests).
 - *Review (2026-12-29):* All three routines implemented cleanly by the user. One bug caught by the hand check: the hoop stress term had initially been added to $f_z$ as well as $f_r$, and was removed once pointed out. The generic `internal_force` and `update_strain` interfaces were removed in favour of explicit `_1d`, `_plane_strain`, and `_axisymmetric` names (dispatched once per step by `particles%geometry` in `step_motion_2d`, avoiding procedure pointers for GPU portability and restarts). All 18 test suites pass with `ifx` (`release` and `debug`) and `gfortran` (`debug`): linear cylindrical column matches 1D to $3.6 times 10^(-15)$ kPa; quadratic B-spline matches to $0.3$ µm in $z$ and ~0.1 kPa (~0.3%) in stress at `ppc = 2`, and the folded-ghost virtual work identity holds to machine precision for both bases.
 
+=== S11.2 Axisymmetric verification examples (`fortMPM-analysis`, 2026-12-29)
+
+Two examples added in `../fortMPM-analysis`:
++ *Thick-walled cylinder (`lame_cylinder`)* against Lamé's exact plane-strain solution ($a = 1$ m, $b = 2$ m, $p_i = 10$ kPa, $E = 10^4$ kPa, $nu = 0.3$, quadratic B-splines, viscous damping $c_"damp" = 25$ s#super[-1] to reach static equilibrium):
+  - Radial displacement $L_2$ error: 0.86% ($h = 0.1$ m) #sym.arrow 0.44% ($h = 0.05$ m) #sym.arrow 0.19% ($h = 0.025$ m).
+  - Interior hoop stress ($r > a + 2h$): 0.95% #sym.arrow 0.64% #sym.arrow 0.44%. A 2-cell stress wiggle sits at $r = a$ where the surface traction is lumped onto the innermost particle ring.
++ *Two colliding elastic spheres (`two_spheres`)*, revolved half-disks along $r = 0$ ($R = 0.2$ m, $E = 1$ kPa, $nu = 0.3$, $v_0 = plus.minus 0.1$ m/s, Hertz duration 1.55 s):
+  - Volume error: 5.47% ($h = 0.05$ m) #sym.arrow 1.48% ($h = 0.025$ m) #sym.arrow 0.50% ($h = 0.0125$ m).
+  - Energy kept after bounce: 97.9% #sym.arrow 99.4% #sym.arrow 99.75%; speed kept: 0.935 #sym.arrow 0.985 #sym.arrow 0.991; axial momentum conserved to $10^(-14)$; built-in contact gap stays ~2.3 cells across all three grids (same as `two_disks`).
+
+
 
