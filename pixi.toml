@@ -35,6 +35,11 @@ notes = "typst compile --root . notes/fortmpm.typ"
 [tasks.test-lfortran]
 cmd = "scripts/fpm.sh test --profile debug"
 
+# Fastest runtime for large solver runs (no fplotlib); cross-check against ifx (-fp-model=precise) when validating
+[tasks.test-lfortran-release]
+cmd = "scripts/fpm.sh test --profile release"
+env = { OMP_NUM_THREADS = "8" }
+
 # One thread for the tests: test-drive runs them in parallel, and with gfortran that crashed in 4 of 200 runs
 [tasks.test-gfortran]
 cmd = "scripts/fpm.sh test --profile debug --runner 'env OMP_NUM_THREADS=1'"
