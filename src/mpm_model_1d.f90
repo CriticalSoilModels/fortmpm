@@ -14,7 +14,7 @@ module mod_mpm_model_1d
    implicit none
    private
    public :: grid_1d_t, particles_1d_t
-   public :: create_grid, create_particles, step_motion
+   public :: create_grid, create_particles, map_to_grid, solve_grid, map_to_particles
 
    interface create_grid   ! generic: the type of grid picks the 1D or the 2D version
       module procedure create_grid_1d
@@ -24,9 +24,17 @@ module mod_mpm_model_1d
       module procedure create_particles_1d
    end interface create_particles
 
-   interface step_motion
-      module procedure step_motion_1d
-   end interface step_motion
+   interface map_to_grid
+      module procedure map_to_grid_1d
+   end interface map_to_grid
+
+   interface solve_grid
+      module procedure solve_grid_1d
+   end interface solve_grid
+
+   interface map_to_particles
+      module procedure map_to_particles_1d
+   end interface map_to_particles
 
    type :: grid_1d_t
       !! Uniform grid over the domain from x_min to x_max. Node j is at x_node_1 + (j - 1)*h, for j = 1, ..., nn.
@@ -50,6 +58,9 @@ module mod_mpm_model_1d
       real(wp), allocatable :: f(:)          !! total nodal force, internal plus external
       real(wp), allocatable :: acc(:)        !! nodal acceleration
       real(wp), allocatable :: vel(:)        !! nodal velocity at the end of the step
+      real(wp), allocatable :: f_ext(:)      !! work array: nodal external force (or zero force for MUSL)
+      real(wp), allocatable :: vel_strain(:) !! work array: nodal velocity used for strain
+      real(wp), allocatable :: acc_work(:)   !! work array: unused acceleration for MUSL
    end type grid_1d_t
 
    type :: particles_1d_t
@@ -122,6 +133,9 @@ contains
       allocate(grid%f(grid%nn), source = 0.0_wp)
       allocate(grid%acc(grid%nn), source = 0.0_wp)
       allocate(grid%vel(grid%nn), source = 0.0_wp)
+      allocate(grid%f_ext(grid%nn), source = 0.0_wp)
+      allocate(grid%vel_strain(grid%nn), source = 0.0_wp)
+      allocate(grid%acc_work(grid%nn), source = 0.0_wp)
    end subroutine create_grid_1d
 
    pure subroutine create_particles_1d(particles, x_left, length, np, rho, status)
@@ -165,19 +179,41 @@ contains
       allocate(particles%mat(np), source = 1)
    end subroutine create_particles_1d
 
-   subroutine step_motion_1d(grid, particles, dt, scheme, flip_fraction, status)
-      !! One time step of everything except the stress: velocities, strains, volumes and positions.
-      !! The caller must then update particles%sig from particles%deps, with its own material model.
-      !!
-      !! External force: particles%f_ext is applied as it stands, so set it once for a constant load, or before each
-      !! call for one that changes. Gravity is particles%f_ext = -particles%m*9.81 with x pointing up.
-      !!
-      !! USL:  P2G, force, grid update, particle velocity, strain, move.
-      !! MUSL: the same, but the strain uses the new particle velocities mapped back to the grid (a second P2G).
-      !!       The move still uses the grid velocity from the grid update.
-      !!
-      !! Errors: a wrong scheme, or a particle already outside the grid, is found before anything changes. A particle
-      !! that leaves the grid is found after the move, and the step is not undone.
+   pure subroutine map_to_grid_1d(grid, particles, status)
+      !! Phase 1 of a step: map particle mass, momentum, internal and external forces to the grid, and fold ghosts.
+      !! Call solve_grid next (or add contact/drag forces to grid%f first).
+      type(grid_1d_t),      intent(inout) :: grid
+      type(particles_1d_t), intent(in)    :: particles
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
+
+      type(mpm_status_t) :: problem
+
+      problem = particle_error(MPM_OUTSIDE_GRID, "map_to_grid", "is outside the grid before the step", &
+                               is_outside(grid, particles))
+      call report(problem, status)
+      if (problem%failed()) return
+
+      call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%nn, grid%basis, &
+                             grid%mass, grid%mom)
+      call internal_force_1d(particles%x, particles%vol, particles%sig, grid%x_node_1, grid%h, grid%nn, grid%basis, grid%f)
+      call external_force(particles%x, particles%f_ext, grid%x_node_1, grid%h, grid%nn, grid%basis, grid%f_ext)
+      grid%f = grid%f + grid%f_ext
+      call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%mass, grid%mom, grid%f)
+   end subroutine map_to_grid_1d
+
+   pure subroutine solve_grid_1d(grid, dt)
+      !! Phase 2 of a step: update nodal accelerations and velocities, and mirror ghost nodes.
+      !! Call map_to_particles next (or apply surface-contact velocity constraints to grid%vel first).
+      type(grid_1d_t), intent(inout) :: grid
+      real(wp),        intent(in)    :: dt     !! time step
+
+      call update_grid(grid%nn, grid%mass, grid%mom, grid%f, dt, grid%is_fixed, grid%min_mass, grid%acc, grid%vel)
+      call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%acc, grid%vel)
+   end subroutine solve_grid_1d
+
+   pure subroutine map_to_particles_1d(grid, particles, dt, scheme, flip_fraction, status)
+      !! Phase 3 of a step: update particle velocities, strains, volumes and positions from the solved grid.
+      !! The caller must then update particles%sig from particles%deps with its material model.
       type(grid_1d_t),      intent(inout) :: grid
       type(particles_1d_t), intent(inout) :: particles
       real(wp),     intent(in) :: dt             !! time step
@@ -185,60 +221,39 @@ contains
       real(wp),     intent(in) :: flip_fraction  !! 0 = PIC, 1 = FLIP
       type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
 
-      ! Local variables
-      real(wp), dimension(grid%nn) :: &
-         vel_strain, &         ! grid velocity used for the strain
-         f_ext, &              ! nodal external force
-         zero_f, acc_unused    ! for the second P2G of MUSL
       type(mpm_status_t) :: problem
 
       if (scheme /= "usl" .and. scheme /= "musl") then
-         problem = input_error("step_motion", "scheme must be usl or musl")
-      else
-         problem = particle_error(MPM_OUTSIDE_GRID, "step_motion", "is outside the grid before the step", &
-                                  is_outside(grid, particles))
-      end if
-      if (problem%failed()) then
+         problem = input_error("map_to_particles", "scheme must be usl or musl")
          call report(problem, status)
          return
       end if
-
-      call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%nn, grid%basis, &
-                             grid%mass, grid%mom)
-
-      call internal_force_1d(particles%x, particles%vol, particles%sig, grid%x_node_1, grid%h, grid%nn, grid%basis, grid%f)
-      call external_force(particles%x, particles%f_ext, grid%x_node_1, grid%h, grid%nn, grid%basis, f_ext)
-      grid%f = grid%f + f_ext
-
-      call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%mass, grid%mom, grid%f)
-      call update_grid(grid%nn, grid%mass, grid%mom, grid%f, dt, grid%is_fixed, grid%min_mass, grid%acc, grid%vel)
-      call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%acc, grid%vel)
 
       call update_particle_velocity(particles%x, grid%x_node_1, grid%h, grid%nn, grid%basis, grid%vel, &
                                     grid%acc, dt, flip_fraction, particles%vel)
 
       select case (scheme)
       case ("usl")
-         vel_strain = grid%vel
+         grid%vel_strain = grid%vel
       case ("musl")
-         ! update_grid with zero force gives momentum/mass, with fixed and empty nodes zeroed
-         zero_f = 0.0_wp
+         grid%f_ext = 0.0_wp
          call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%nn, grid%basis, &
                                 grid%mass, grid%mom)
-         call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%mass, grid%mom, zero_f)
-         call update_grid(grid%nn, grid%mass, grid%mom, zero_f, dt, grid%is_fixed, grid%min_mass, acc_unused, vel_strain)
-         call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, acc_unused, vel_strain)
+         call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%mass, grid%mom, grid%f_ext)
+         call update_grid(grid%nn, grid%mass, grid%mom, grid%f_ext, dt, grid%is_fixed, grid%min_mass, &
+                          grid%acc_work, grid%vel_strain)
+         call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%is_fixed, grid%acc_work, grid%vel_strain)
       end select
 
       ! Strain before move, so the gradients are at the old positions
-      call update_strain_1d(particles%x, grid%x_node_1, grid%h, grid%nn, grid%basis, vel_strain, dt, &
-                         particles%deps, particles%eps, particles%vol)
+      call update_strain_1d(particles%x, grid%x_node_1, grid%h, grid%nn, grid%basis, grid%vel_strain, dt, &
+                            particles%deps, particles%eps, particles%vol)
 
       call move_particles(grid%x_node_1, grid%h, grid%nn, grid%basis, grid%vel, dt, particles%x)
 
-      problem = particle_error(MPM_OUTSIDE_GRID, "step_motion", "left the grid", is_outside(grid, particles))
+      problem = particle_error(MPM_OUTSIDE_GRID, "map_to_particles", "left the grid", is_outside(grid, particles))
       call report(problem, status)
-   end subroutine step_motion_1d
+   end subroutine map_to_particles_1d
 
    pure function is_outside(grid, particles) result(outside)
       !! True for every particle that is not in the domain.

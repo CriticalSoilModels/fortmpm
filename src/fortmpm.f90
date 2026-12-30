@@ -11,9 +11,11 @@ module fortmpm
    use mod_mpm_g2p, only: pic_velocity, flip_velocity, update_particle_velocity, &
       update_strain_1d, update_strain_plane_strain, update_strain_axisymmetric, move_particles
    use mod_mpm_stress, only: rotate_stress
-   use mod_mpm_model_1d, only: grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion
+   use mod_mpm_model_1d, only: grid_1d_t, particles_1d_t, create_grid, create_particles, &
+                               map_to_grid, solve_grid, map_to_particles
    use mod_mpm_model_2d, only: grid_2d_t, particles_2d_t, create_grid, set_wall, create_particles, &
-                               create_particles_axisymmetric, create_particles_axisymmetric_at_points, disk_points, step_motion
+                               create_particles_axisymmetric, create_particles_axisymmetric_at_points, disk_points, &
+                               map_to_grid, solve_grid, map_to_particles
    use mod_mpm_material, only: material_t, create_material, assign_particles, update_stress
    use mod_mpm_analysis, only: kinetic_energy, elastic_energy, centre_of_mass
    implicit none
@@ -29,7 +31,7 @@ module fortmpm
    public :: pic_velocity, flip_velocity, update_particle_velocity, update_strain_1d, update_strain_plane_strain, &
              update_strain_axisymmetric, move_particles
    public :: rotate_stress
-   public :: grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion
+   public :: grid_1d_t, particles_1d_t, create_grid, create_particles, map_to_grid, solve_grid, map_to_particles
    public :: grid_2d_t, particles_2d_t, set_wall, create_particles_axisymmetric, create_particles_axisymmetric_at_points, &
              disk_points
    public :: material_t, create_material, assign_particles, update_stress

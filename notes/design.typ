@@ -18,7 +18,8 @@
   program that sets up and runs it, then plots the results in Fortran.
 - #decided Plotting uses `fplotlib`, pinned to a commit because it is version 0.1.0.
 - #proposed `test-drive` is used for tests. `critical-soil-models` is added at the soil column step.
-- #decided (2026-12-29, user) *2D axisymmetry $(r, z, theta)$ shares `grid_2d_t`, `particles_2d_t` and `step_motion_2d`.*
+- #decided (2026-12-29, user) *`step_motion` is dropped in favour of three composable phase calls* (`map_to_grid`, `solve_grid`, `map_to_particles`), generic over 1D and 2D, all `pure`, with grid scratch arrays (`f_ext`, `vel_strain`, `acc_work`) pre-allocated on `grid_1d_t` and `grid_2d_t`. Contact forces and two-phase drag plug in between `map_to_grid` and `solve_grid`; rigid-body surface velocity constraints (piston / PFFP) plug in between `solve_grid` and `map_to_particles`. All examples and the cantilever GUI in `fortMPM-analysis` updated to match.
+- #decided (2026-12-29, user) *2D axisymmetry $(r, z, theta)$ shares `grid_2d_t` and `particles_2d_t`.*
   - Direction 1 is $r > 0$, direction 2 is $z$, direction 3 is hoop $theta$ (matching Voigt slots `rr, zz, tt, rz, rtheta, ztheta`).
   - Particle ring volumes use the full $2 pi r_p$ factor ($V_p = 2 pi r_p Delta r Delta z$, $m_p = rho V_p$) so masses, energies and forces match the real 3D body directly (important for the rigid PFFP cone).
   - `particles_2d_t` carries `geometry` (`GEOM_PLANE_STRAIN` or `GEOM_AXISYMMETRIC`), and `step_motion_2d` dispatches `internal_force` and `update_strain` on it. All other 2D kernels (P2G, external force, walls, ghosts, G2P velocity, stress rotation, move, soil models) are shared unchanged.

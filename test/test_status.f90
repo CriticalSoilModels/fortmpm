@@ -3,7 +3,7 @@ module test_status
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
    use fortmpm, only: wp, BASIS_LINEAR, mpm_status_t, MPM_OK, MPM_BAD_INPUT, MPM_OUTSIDE_GRID, is_inside, &
-                      grid_1d_t, particles_1d_t, create_grid, create_particles, step_motion
+                      grid_1d_t, particles_1d_t, create_grid, create_particles, map_to_grid, solve_grid, map_to_particles
    implicit none
    private
    public :: collect_status
@@ -61,7 +61,9 @@ contains
 
       call create_grid(grid, 0.0_wp, 0.0_wp, 4, BASIS_LINEAR, status)   ! an error, to be cleared by the next call
       call small_model(grid, particles)
-      call step_motion(grid, particles, 0.1_wp, "musl", 1.0_wp, status)
+      call map_to_grid(grid, particles, status)
+      call solve_grid(grid, 0.1_wp)
+      call map_to_particles(grid, particles, 0.1_wp, "musl", 1.0_wp, status)
       call check(error, .not. status%failed() .and. status%code == MPM_OK .and. status%n_failed == 0 .and. &
                         status%message == "", "a good step must give a clean status")
    end subroutine test_good_step
@@ -76,16 +78,18 @@ contains
       ! At speed 1, particles 3 (x = 2.25) and 4 (x = 2.75) pass x = 4 in a step of 1.9
       call small_model(grid, particles)
       particles%vel = 1.0_wp
-      call step_motion(grid, particles, 1.9_wp, "usl", 1.0_wp, status)
+      call map_to_grid(grid, particles, status)
+      call solve_grid(grid, 1.9_wp)
+      call map_to_particles(grid, particles, 1.9_wp, "usl", 1.0_wp, status)
       call check(error, status%code == MPM_OUTSIDE_GRID .and. status%n_failed == 2 .and. status%p_first == 3, &
                  trim(status%message))
       if (allocated(error)) return
-      call check(error, trim(status%message), "step_motion: particle 3 left the grid (2 in total)")
+      call check(error, trim(status%message), "map_to_particles: particle 3 left the grid (2 in total)")
       if (allocated(error)) return
 
       ! The next step must refuse to start, and move nothing
       x = particles%x
-      call step_motion(grid, particles, 0.1_wp, "usl", 1.0_wp, status)
+      call map_to_grid(grid, particles, status)
       call check(error, status%code == MPM_OUTSIDE_GRID .and. all(particles%x == x), "must refuse to start")
    end subroutine test_leave
 
@@ -103,7 +107,9 @@ contains
 
       call small_model(grid, particles)
       particles%sig(1, 2) = nan          ! a stress that blew up reaches the positions through the grid
-      call step_motion(grid, particles, 0.1_wp, "usl", 1.0_wp, status)
+      call map_to_grid(grid, particles, status)
+      call solve_grid(grid, 0.1_wp)
+      call map_to_particles(grid, particles, 0.1_wp, "usl", 1.0_wp, status)
       call check(error, status%code, MPM_OUTSIDE_GRID, "a NaN position must be reported")
    end subroutine test_nan
 
@@ -117,7 +123,9 @@ contains
       call small_model(grid, particles)
       particles%vel = 1.0_wp
       x = particles%x
-      call step_motion(grid, particles, 0.1_wp, "wrong", 1.0_wp, status)
+      call map_to_grid(grid, particles, status)
+      call solve_grid(grid, 0.1_wp)
+      call map_to_particles(grid, particles, 0.1_wp, "wrong", 1.0_wp, status)
       call check(error, status%code == MPM_BAD_INPUT .and. all(particles%x == x), trim(status%message))
    end subroutine test_scheme
 

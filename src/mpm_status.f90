@@ -1,9 +1,9 @@
 ! How fortMPM reports errors. This is the only place in fortMPM that stops the program.
 !
-! The routines a model calls (create_grid, step_motion, update_stress, ...) take an optional argument,
+! The routines a model calls (create_grid, map_to_grid, map_to_particles, update_stress, ...) take an optional argument,
 ! type(mpm_status_t) :: status. With it, the routine returns and the caller decides what to do:
 !
-!    call step_motion(grid, particles, dt, scheme, flip_fraction, status)
+!    call map_to_particles(grid, particles, dt, scheme, flip_fraction, status)
 !    if (status%failed()) then
 !       print '(a)', trim(status%message)
 !       exit

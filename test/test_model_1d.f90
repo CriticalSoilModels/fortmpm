@@ -2,7 +2,7 @@
 module test_model_1d
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, &
-                      create_grid, create_particles, step_motion, &
+                      create_grid, create_particles, map_to_grid, solve_grid, map_to_particles, &
                       material_t, create_material, assign_particles, update_stress
    use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
    implicit none
@@ -117,7 +117,9 @@ contains
       call create_grid(grid, x_min=0.0_wp, h=1.0_wp, n_cells=4, basis=basis)
       call create_particles(particles, x_left=1.0_wp, length=2.0_wp, np=4, rho=3.0_wp)
       particles%vel = 2.0_wp
-      call step_motion(grid, particles, 0.1_wp, scheme, 1.0_wp)
+      call map_to_grid(grid, particles)
+      call solve_grid(grid, 0.1_wp)
+      call map_to_particles(grid, particles, 0.1_wp, scheme, 1.0_wp)
 
       call check(error, all(abs(particles%x - particles%x_start - 0.2_wp) < tol), "wrong displacement")
       if (allocated(error)) return
@@ -152,7 +154,9 @@ contains
       call create_particles(particles, x_left=1.0_wp, length=2.0_wp, np=4, rho=3.0_wp)
       particles%f_ext = -particles%m*g
       do step = 1, n
-         call step_motion(grid, particles, dt, scheme, 1.0_wp)
+         call map_to_grid(grid, particles)
+         call solve_grid(grid, dt)
+         call map_to_particles(grid, particles, dt, scheme, 1.0_wp)
       end do
 
       call check(error, all(abs(particles%vel + g*n*dt) < tol), "wrong velocity")
@@ -174,7 +178,9 @@ contains
       grid%is_fixed(grid%node_min) = .true.
       call create_particles(particles, x_left=0.0_wp, length=3.0_wp, np=6, rho=3.0_wp)
       particles%vel = 2.0_wp
-      call step_motion(grid, particles, 0.01_wp, "musl", 1.0_wp)
+      call map_to_grid(grid, particles)
+      call solve_grid(grid, 0.01_wp)
+      call map_to_particles(grid, particles, 0.01_wp, "musl", 1.0_wp)
 
       v_wall = (grid%vel(1) + 6*grid%vel(2) + grid%vel(3))/8
       call check(error, abs(grid%vel(3)) > 0.1_wp, "the first node inside must move")
@@ -246,7 +252,9 @@ contains
       allocate(cell(bar%np), cell_old(bar%np))
       cell_old = floor(bar%x/h)
       do step = 1, n_steps
-         call step_motion(grid, bar, dt, "musl", 1.0_wp)
+         call map_to_grid(grid, bar)
+         call solve_grid(grid, dt)
+         call map_to_particles(grid, bar, dt, "musl", 1.0_wp)
          call update_stress(materials, bar%deps, INTEGRATION_EULER, bar%sig)
 
          u_exact   = v0/omega*sin(pi*x_tip/2)*sin(omega*step*dt)

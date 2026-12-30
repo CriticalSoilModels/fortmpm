@@ -3,7 +3,8 @@ module test_model_2d
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_1d_t, particles_1d_t, grid_2d_t, particles_2d_t, &
-                      create_grid, set_wall, create_particles, disk_points, step_motion, material_t, create_material, &
+                      create_grid, set_wall, create_particles, disk_points, map_to_grid, solve_grid, map_to_particles, &
+                      material_t, create_material, &
                       assign_particles, update_stress, mpm_status_t, MPM_BAD_INPUT, MPM_OUTSIDE_GRID
    implicit none
    private
@@ -130,7 +131,9 @@ contains
          call create_material(materials(1), linear_elastic_model(G=0.4_wp, nu=0.3_wp))
          call assign_particles(materials, disks%mat)
          do step = 1, 200
-            call step_motion(grid, disks, dt, "musl", 1.0_wp)
+            call map_to_grid(grid, disks)
+            call solve_grid(grid, dt)
+            call map_to_particles(grid, disks, dt, "musl", 1.0_wp)
             call update_stress(materials, disks%deps, INTEGRATION_EULER, disks%sig)
          end do
          call check(error, all(abs(matmul(disks%vel, disks%m)) < 1.0e-12_wp*speed), "total momentum must stay zero")
@@ -164,7 +167,9 @@ contains
             block%vel(1, :)   = 2.0_wp
             block%f_ext(2, :) = -block%m*g
             do step = 1, n
-               call step_motion(grid, block, dt, trim(schemes(s)), 1.0_wp)
+               call map_to_grid(grid, block)
+               call solve_grid(grid, dt)
+               call map_to_particles(grid, block, dt, trim(schemes(s)), 1.0_wp)
             end do
             call check(error, all(abs(block%vel(1, :) - 2.0_wp) < tol) .and. all(abs(block%vel(2, :) + g*n*dt) < tol), &
                        "wrong velocity")
@@ -215,9 +220,13 @@ contains
          call assign_particles(mat_2d, strip%mat)
 
          do step = 1, n_steps
-            call step_motion(grid_1d, column, dt, "musl", 1.0_wp)
+            call map_to_grid(grid_1d, column)
+            call solve_grid(grid_1d, dt)
+            call map_to_particles(grid_1d, column, dt, "musl", 1.0_wp)
             call update_stress(mat_1d, column%deps, INTEGRATION_EULER, column%sig)
-            call step_motion(grid, strip, dt, "musl", 1.0_wp)
+            call map_to_grid(grid, strip)
+            call solve_grid(grid, dt)
+            call map_to_particles(grid, strip, dt, "musl", 1.0_wp)
             call update_stress(mat_2d, strip%deps, INTEGRATION_EULER, strip%sig)
          end do
 
@@ -251,10 +260,14 @@ contains
       call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=1.0_wp, n_cells=[4, 3], basis=BASIS_QUADRATIC)
       call create_particles(block, x_min=[1.0_wp, 1.7_wp], length=[1.0_wp, 1.0_wp], np=[2, 2], rho=1.0_wp)
       block%vel(2, :) = 10.0_wp
-      call step_motion(grid, block, 0.01_wp, "musl", 1.0_wp, status)
+      call map_to_grid(grid, block, status)
+      call solve_grid(grid, 0.01_wp)
+      call map_to_particles(grid, block, 0.01_wp, "musl", 1.0_wp, status)
       call check(error, .not. status%failed(), "nothing has left yet")
       if (allocated(error)) return
-      call step_motion(grid, block, 0.05_wp, "musl", 1.0_wp, status)
+      call map_to_grid(grid, block, status)
+      call solve_grid(grid, 0.05_wp)
+      call map_to_particles(grid, block, 0.05_wp, "musl", 1.0_wp, status)
       call check(error, status%code, MPM_OUTSIDE_GRID, "a particle left the grid")
       if (allocated(error)) return
       call check(error, status%n_failed == 2 .and. status%p_first == 3, "the top two particles left")

@@ -31,9 +31,11 @@ The routines a model calls take an optional argument `status`. Without it, the p
 ```fortran
 type(mpm_status_t) :: status
 
-call step_motion(grid, particles, dt, scheme, flip_fraction, status)
+call map_to_grid(grid, particles, status)
+call solve_grid(grid, dt)
+call map_to_particles(grid, particles, dt, scheme, flip_fraction, status)
 if (status%failed()) then
-   print '(a)', trim(status%message)   ! step_motion: particle 3 left the grid (2 in total)
+   print '(a)', trim(status%message)   ! map_to_particles: particle 3 left the grid (2 in total)
    exit
 end if
 ```

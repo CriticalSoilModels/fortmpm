@@ -8,7 +8,7 @@ module test_g2p_2d
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_2d_t, create_grid, internal_force_plane_strain, &
                       pic_velocity, flip_velocity, update_particle_velocity, update_strain_1d, update_strain_plane_strain, &
                       move_particles, &
-                      rotate_stress, particles_2d_t, create_particles, step_motion
+                      rotate_stress, particles_2d_t, create_particles, map_to_grid, solve_grid, map_to_particles
    implicit none
    private
    public :: collect_g2p_2d
@@ -197,7 +197,9 @@ contains
             block%vel(2, :) =  spin*(block%x(1, :) - 5)
             block%sig(1, :) = -10.0_wp
             block%sig(2, :) = -20.0_wp
-            call step_motion(grid, block, step_dt, trim(merge("usl ", "musl", s == 1)), 1.0_wp)
+            call map_to_grid(grid, block)
+            call solve_grid(grid, step_dt)
+            call map_to_particles(grid, block, step_dt, trim(merge("usl ", "musl", s == 1)), 1.0_wp)
 
             is_inner = all(abs(block%x_start - 5) < 1, dim=1)
             expected = 5*sin(2*spin*step_dt)

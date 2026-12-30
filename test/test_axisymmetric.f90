@@ -4,7 +4,8 @@ module test_axisymmetric
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, GEOM_AXISYMMETRIC, PI, &
                       grid_1d_t, particles_1d_t, grid_2d_t, particles_2d_t, &
-                      create_grid, set_wall, create_particles, create_particles_axisymmetric, step_motion, &
+                      create_grid, set_wall, create_particles, create_particles_axisymmetric, &
+                      map_to_grid, solve_grid, map_to_particles, &
                       internal_force_axisymmetric, update_strain_axisymmetric, fold_ghosts, mirror_ghosts, &
                       material_t, create_material, assign_particles, update_stress, mpm_status_t, MPM_BAD_INPUT
    use critical_soil_models, only: linear_elastic_model, INTEGRATION_EULER
@@ -293,9 +294,13 @@ contains
          call assign_particles(mat2, p2%mat)
 
          do step = 1, n_steps
-            call step_motion(g1, p1, dt, "musl", 1.0_wp)
+            call map_to_grid(g1, p1)
+            call solve_grid(g1, dt)
+            call map_to_particles(g1, p1, dt, "musl", 1.0_wp)
             call update_stress(mat1, p1%deps, INTEGRATION_EULER, p1%sig)
-            call step_motion(g2, p2, dt, "musl", 1.0_wp)
+            call map_to_grid(g2, p2)
+            call solve_grid(g2, dt)
+            call map_to_particles(g2, p2, dt, "musl", 1.0_wp)
             call update_stress(mat2, p2%deps, INTEGRATION_EULER, p2%sig)
          end do
 
