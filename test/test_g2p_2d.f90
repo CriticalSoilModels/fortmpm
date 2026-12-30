@@ -5,7 +5,7 @@
 module test_g2p_2d
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_2d_t, create_grid, internal_force_plane_strain, &
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC, grid_2d_t, create_grid, internal_force_plane_strain, &
                       pic_velocity, flip_velocity, update_particle_velocity, update_strain_1d, update_strain_plane_strain, &
                       move_particles, &
                       rotate_stress, particles_2d_t, create_particles, map_to_grid, solve_grid, map_to_particles
@@ -15,7 +15,7 @@ module test_g2p_2d
 
    real(wp), parameter :: tol = 1.0e-12_wp
    real(wp), parameter :: dt = 0.1_wp
-   integer,  parameter :: bases(2) = [BASIS_LINEAR, BASIS_QUADRATIC]
+   integer,  parameter :: bases(3) = [BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC]
    integer,  parameter :: np = 100   ! random particles
 
    real(wp), parameter :: v0(2) = [0.5_wp, -0.3_wp]

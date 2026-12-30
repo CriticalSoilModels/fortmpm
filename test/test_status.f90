@@ -50,7 +50,7 @@ contains
          call check(error, status(i)%failed() .and. len_trim(status(i)%message) > 0, "an error needs a message")
          if (allocated(error)) return
       end do
-      call check(error, trim(status(3)%message), "create_grid: basis must be BASIS_LINEAR or BASIS_QUADRATIC")
+      call check(error, trim(status(3)%message), "create_grid: basis must be BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC")
    end subroutine test_set_up
 
    subroutine test_good_step(error)

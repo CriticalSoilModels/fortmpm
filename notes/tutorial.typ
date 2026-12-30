@@ -1573,6 +1573,15 @@ Added `example/elastic_bar/cooks_membrane.f90` in `../fortMPM-analysis`: standar
 - #insight Linear MPM locks severely at $nu = 0.499$ (20% too stiff, 8#sym.times pressure standard deviation, heavy red--blue checkerboarding across the membrane). Quadratic B-splines remove most of the interior checkerboarding but still lock ~8% in tip deflection with localized pressure noise at the clamped corner $(0, 44)$ and sloped boundary.
 - #todo Re-run `cooks_membrane` once cell-averaged volumetric strain smoothing ($bar(F)$ / B-bar) is added.
 
+=== S11.4 Cubic B-splines (`BASIS_CUBIC`, 2026-12-29)
+
+Implemented `cubic_shape_functions` in `src/mpm_shape.f90` ($C^2$ continuous, 4 nodes in 1D, 16 in 2D, 1 ghost layer, existing `fold_ghosts` / `mirror_ghosts` unchanged) and added `test/test_shape_cubic.f90` plus `BASIS_CUBIC` in `test_g2p_2d` and `test_axisymmetric`. All 19 test suites pass under `ifx` (`release` and `debug`) and `gfortran` (`debug`).
+
+- On the axisymmetric cylindrical column (`ppc = 2`), cubic cuts the quadratic quadrature residual at $r = 0$ in half ($0.156$ µm vs. $0.311$ µm in $z$; $0.030$ vs. $0.055$ kPa in $sigma_(z z)$).
+- On Cook's membrane at $nu = 0.499$: $u_y = 7.382$ (vs. $7.403$ quadratic, $6.427$ linear, ref $approx 8.075$) and $p_"std" = 12.21$ (vs. $13.74$ quadratic, $40.14$ linear).
+- #insight Moving from linear to quadratic removes almost all interior checkerboarding; moving to cubic smooths the pressure further, but *higher-order B-splines alone do not remove the remaining ~8% volumetric locking* at $nu = 0.499$, because 4 particles per cell still over-constrain $nabla dot bold(v) approx 0$. Volumetric strain smoothing (B-bar) is needed for that.
+
+
 
 
 

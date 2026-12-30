@@ -4,6 +4,7 @@ program check
    use testdrive, only: run_testsuite, new_testsuite, testsuite_type
    use test_shape, only: collect_shape
    use test_shape_quadratic, only: collect_shape_quadratic
+   use test_shape_cubic, only: collect_shape_cubic
    use test_shape_2d, only: collect_shape_2d
    use test_transfer, only: collect_transfer
    use test_transfer_2d, only: collect_transfer_2d
@@ -25,7 +26,7 @@ program check
    integer :: stat, is
 
    stat = 0
-   allocate(suites(18))
+   allocate(suites(19))
    suites(1) = new_testsuite("shape", collect_shape)
    suites(2) = new_testsuite("transfer", collect_transfer)
    suites(3) = new_testsuite("force", collect_force)
@@ -44,6 +45,7 @@ program check
    suites(16) = new_testsuite("g2p_2d", collect_g2p_2d)
    suites(17) = new_testsuite("analysis", collect_analysis)
    suites(18) = new_testsuite("axisymmetric", collect_axisymmetric)
+   suites(19) = new_testsuite("shape_cubic", collect_shape_cubic)
 
    do is = 1, size(suites)
       write(error_unit, '("# Testing: ", a)') suites(is)%name

@@ -2,7 +2,7 @@
 module test_axisymmetric
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, GEOM_AXISYMMETRIC, PI, &
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC, GEOM_AXISYMMETRIC, PI, &
                       grid_1d_t, particles_1d_t, grid_2d_t, particles_2d_t, &
                       create_grid, set_wall, create_particles, create_particles_axisymmetric, &
                       map_to_grid, solve_grid, map_to_particles, &
@@ -14,7 +14,7 @@ module test_axisymmetric
    public :: collect_axisymmetric
 
    real(wp), parameter :: tol = 1.0e-11_wp
-   integer,  parameter :: bases(2) = [BASIS_LINEAR, BASIS_QUADRATIC]
+   integer,  parameter :: bases(3) = [BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC]
 
 contains
 

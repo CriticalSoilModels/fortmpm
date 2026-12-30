@@ -5,11 +5,12 @@
 ! Cell i runs from node i to node i + 1, so there are nn - 1 cells.
 module mod_mpm_shape
    use mod_mpm_kinds, only: wp
-   use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP
+   use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC, MAX_SHP
    use mod_mpm_status, only: stop_program
    implicit none
    private
-   public :: linear_shape_functions, quadratic_shape_functions, shape_functions, combine_shape_functions, node_numbers, is_inside
+   public :: linear_shape_functions, quadratic_shape_functions, cubic_shape_functions, shape_functions, &
+             combine_shape_functions, node_numbers, is_inside
    public :: shape_functions_2d, ghost_layers
 
 contains
@@ -72,6 +73,37 @@ contains
 
    end subroutine quadratic_shape_functions
 
+   pure subroutine cubic_shape_functions(xp, x_node_1, h, nn, n_id, shp, dshp_by_dx)
+      !! Cubic B-spline shape functions and their gradients at one point (C^2 continuous).
+      !! Assumes the point is inside the domain, with one ghost node outside each end.
+      real(wp), intent(in)  :: xp             !! position of the point
+      real(wp), intent(in)  :: x_node_1       !! position of node 1 (the left ghost)
+      real(wp), intent(in)  :: h              !! node spacing
+      integer,  intent(in)  :: nn             !! number of nodes, ghosts included
+      integer,  intent(out) :: n_id           !! first (leftmost) of the four nodes the point feels
+      real(wp), intent(out) :: shp(4)         !! shape functions of nodes n_id .. n_id + 3
+      real(wp), intent(out) :: dshp_by_dx(4)  !! their gradients with respect to x
+
+      integer  :: i_cell
+      real(wp) :: s, one_m_s
+
+      ! Cell [i_cell, i_cell + 1] owns the point; clamp on the right wall so n_id + 3 <= nn
+      i_cell  = max(2, min(floor((xp - x_node_1)/h) + 1, nn - 2))
+      n_id    = i_cell - 1
+      s       = (xp - (x_node_1 + real(i_cell - 1, wp)*h)) / h
+      one_m_s = 1.0_wp - s
+
+      shp(1) = one_m_s**3 / 6.0_wp
+      shp(2) = (3.0_wp*s**3 - 6.0_wp*s**2 + 4.0_wp) / 6.0_wp
+      shp(3) = (-3.0_wp*s**3 + 3.0_wp*s**2 + 3.0_wp*s + 1.0_wp) / 6.0_wp
+      shp(4) = s**3 / 6.0_wp
+
+      dshp_by_dx(1) = -one_m_s**2 / (2.0_wp*h)
+      dshp_by_dx(2) = (3.0_wp*s**2 - 4.0_wp*s) / (2.0_wp*h)
+      dshp_by_dx(3) = (-3.0_wp*s**2 + 2.0_wp*s + 1.0_wp) / (2.0_wp*h)
+      dshp_by_dx(4) = s**2 / (2.0_wp*h)
+   end subroutine cubic_shape_functions
+
    pure subroutine shape_functions(xp, x_node_1, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
       !! Shape functions and gradients at one point, for the chosen basis.
       !! Only shp(1:n_shp) and dshp_by_dx(1:n_shp) are used. Entry a belongs to node n_id + a - 1.
@@ -96,10 +128,12 @@ contains
       case(BASIS_QUADRATIC)
          n_shp = 3
          call quadratic_shape_functions(xp, x_node_1, h, nn, n_id, shp(1:3), dshp_by_dx(1:3))
-
+      case(BASIS_CUBIC)
+         n_shp = 4
+         call cubic_shape_functions(xp, x_node_1, h, nn, n_id, shp(1:4), dshp_by_dx(1:4))
       case default
          ! create_grid checks the basis, so only a direct call can get here
-         call stop_program("shape_functions: basis must be BASIS_LINEAR or BASIS_QUADRATIC")
+         call stop_program("shape_functions: basis must be BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC")
       end select
 
    end subroutine shape_functions
@@ -184,10 +218,10 @@ contains
 
    pure integer function ghost_layers(basis)
       !! Ghost nodes a grid needs outside each end of the domain: how far the shape functions reach past a wall.
-      integer, intent(in) :: basis   !! BASIS_LINEAR or BASIS_QUADRATIC
+      integer, intent(in) :: basis   !! BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC
 
       ghost_layers = 0
-      if (basis == BASIS_QUADRATIC) ghost_layers = 1
+      if (basis == BASIS_QUADRATIC .or. basis == BASIS_CUBIC) ghost_layers = 1
    end function ghost_layers
 
    elemental logical function is_inside(xp, x_min, x_max)

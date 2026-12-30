@@ -5,7 +5,7 @@
 ! create_particles, update_strain and internal_force. Not _ps, which could also mean plane stress.
 module mod_mpm_model_2d
    use mod_mpm_kinds, only: wp
-   use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC, PI
+   use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC, GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC, PI
    use mod_mpm_status, only: mpm_status_t, MPM_OUTSIDE_GRID, input_error, particle_error, report
    use mod_mpm_shape, only: ghost_layers, is_inside
    use mod_mpm_transfer, only: particles_to_grid
@@ -109,8 +109,8 @@ contains
          problem = input_error("create_grid", "h must be positive")
       else if (any(n_cells < 1)) then
          problem = input_error("create_grid", "n_cells must be at least 1")
-      else if (basis /= BASIS_LINEAR .and. basis /= BASIS_QUADRATIC) then
-         problem = input_error("create_grid", "basis must be BASIS_LINEAR or BASIS_QUADRATIC")
+      else if (basis /= BASIS_LINEAR .and. basis /= BASIS_QUADRATIC .and. basis /= BASIS_CUBIC) then
+         problem = input_error("create_grid", "basis must be BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC")
       end if
       call report(problem, status)
       if (problem%failed()) return
