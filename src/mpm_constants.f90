@@ -5,6 +5,7 @@ module mod_mpm_constants
    private
    public :: BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC, MAX_SHP
    public :: GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC
+   public :: VOL_NONE, VOL_CELL_CENTRE, VOL_CELL_AVERAGE
    public :: PI
 
    ! Values of basis: which shape functions to use
@@ -18,6 +19,11 @@ module mod_mpm_constants
    ! Values of geometry in 2D: what the out-of-plane direction 3 means
    integer, parameter :: GEOM_PLANE_STRAIN = 1   !! z is out of plane, unit thickness, deps_33 = 0
    integer, parameter :: GEOM_AXISYMMETRIC = 2   !! (r, z, theta), direction 1 is r > 0, direction 3 is hoop
+
+   ! Values of vol_smooth: volumetric strain smoothing (B-bar) to relieve volumetric locking
+   integer, parameter :: VOL_NONE         = 0   !! standard unsmoothed strain increment
+   integer, parameter :: VOL_CELL_CENTRE  = 1   !! cell-centre B-bar (volumetric strain evaluated at cell centre)
+   integer, parameter :: VOL_CELL_AVERAGE = 2   !! cell-averaged particle volumetric strain
 
    real(wp), parameter :: PI = acos(-1.0_wp)
 end module mod_mpm_constants

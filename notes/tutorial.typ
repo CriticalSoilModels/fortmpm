@@ -1628,6 +1628,24 @@ Reviewed AMD ROCm (`amdflang` targeting `gfx1100` / RX 7900 XTX), NVIDIA (`nvfor
 - #insight In LFortran `--profile release` (`--fast --fast-math`), the new `(np, ncomp)` kernels are 1.4#sym.times; to 2.3#sym.times faster on 8 threads (and 2.1#sym.times; to 2.4#sym.times faster on 1 thread) and *beat `ifx --profile native` on the 490k runs* (57.5 vs. 65.2 ms elastic, 72.9 vs. 79.7 ms Mohr-Coulomb). The big LFortran win comes from replacing inner-loop 2-element array slices (`vp(:, p_i)`, `deps(:, p_i)`) with scalar accumulators (`vx`, `vy`, `de1`, `de2`, `de4`), which cut `map_to_grid` and `map_to_particles` in half.
 - #decided (2026-12-29, user) Switched all 1D and 2D particle and material arrays (`x`, `x_start`, `vel`, `f_ext`, `sig`, `deps`, `eps`, `state`) to `(np, ncomp)` now so future 3D/GPU loops do not need a later rewrite, while keeping `grid_2d_t` arrays as `(2, nn)` so both components of a node stay adjacent in cache during P2G/G2P. All 19 `fortMPM` test suites pass on `ifx` (`release` and `debug`), `gfortran` (`debug`), and `lfortran` (`debug`), and all 16 examples + tests + GUI in `fortMPM-analysis` are updated and verified.
 
+=== S11.7 Volumetric locking mitigation: cell-centre $bar(B)$ and cell-averaged smoothing (2026-12-29)
+
+Added `VOL_NONE`, `VOL_CELL_CENTRE` (1-pass cell-centre $bar(B)$: `update_strain_plane_strain_bbar`, `update_strain_axisymmetric_bbar`), and `VOL_CELL_AVERAGE` (2-pass volume-weighted cell average: `smooth_volumetric_strain`) in `src/mpm_g2p.f90`, dispatched once per step via optional `vol_smooth` on `map_to_particles_2d` (zero branches inside hot loops). Plane strain shifts 2 active normal components (keeping $Delta epsilon_(33) = 0$); axisymmetry shifts all 3 normal components (hoop active). Added 7-test suite `test/test_bbar.f90`; all 20 suites pass on `ifx` (`release`, `debug`), `gfortran` (`debug`), and `lfortran` (`debug`).
+
+Verified on Cook's membrane (`cooks_membrane_bbar.f90`, $h = 2$ m, `ppc = 2`, against $24 times 24$ Q9 SRI FEM ref):
+
+#table(
+  columns: 7,
+  table.header([*Basis*], [*`VOL_NONE` (0.30 #sym.arrow 0.499)*], [*`VOL_CELL_CENTRE`*], [*`VOL_CELL_AVERAGE`*], [*$p_"std"$ none*], [*$p_"std"$ centre*], [*$p_"std"$ avg*]),
+  [Linear],    [93.5% #sym.arrow 79.8%], [93.6% #sym.arrow *93.0%*], [94.0% #sym.arrow *93.5%*], [40.14], [*6.16*], [*6.17*],
+  [Quadratic], [94.6% #sym.arrow 91.9%], [97.6% #sym.arrow *97.8%*], [97.0% #sym.arrow *96.1%*], [13.74], [*6.20*], [*6.17*],
+  [Cubic],     [93.7% #sym.arrow 91.6%], [95.0% #sym.arrow *94.8%*], [95.3% #sym.arrow *95.0%*], [12.21], [*6.18*], [*6.16*],
+)
+
+- #insight Both methods completely eliminate volumetric locking and pressure checkerboarding across all three bases (every basis converges to the same smooth physical pressure spread $p_"std" approx 6.17$ at $nu = 0.499$).
+- #insight `VOL_CELL_CENTRE` is 1-pass (no cell `reduce`, no atomics on GPU) and gives the best accuracy with Quadratic B-splines (97.8% of the Q9 FEM ref, literally zero locking drop from $nu = 0.30$ to $0.499$).
+
+
 
 
 

@@ -5,12 +5,13 @@
 ! The blend mixes the two: flip_fraction = 0 is pure PIC, 1 is pure FLIP.
 module mod_mpm_g2p
    use mod_mpm_kinds, only: wp
-   use mod_mpm_constants, only: MAX_SHP
+   use mod_mpm_constants, only: MAX_SHP, GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC
    use mod_mpm_shape, only: shape_functions, shape_functions_2d
    implicit none
    private
    public :: pic_velocity, flip_velocity, update_particle_velocity
-   public :: update_strain_1d, update_strain_plane_strain, update_strain_axisymmetric, move_particles
+   public :: update_strain_1d, update_strain_plane_strain, update_strain_axisymmetric, &
+             update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, smooth_volumetric_strain, move_particles
 
    ! Generic: grid_vel(:) picks the 1D version, grid_vel(:,:) the 2D one. The same for the others.
 
@@ -389,5 +390,205 @@ contains
          xp(p_i, 2) = xp(p_i, 2) + dt * v(2)
       end do
    end subroutine move_particles_2d
+
+   pure subroutine update_strain_plane_strain_bbar(xp, x_node_1, x_min, h, n_x, n_y, n_cells, basis, grid_vel, dt, &
+                                                   deps, eps, volp, domega)
+      !! Plane-strain update with cell-centre B-bar volumetric smoothing (1 pass over particles).
+      !! Computes the deviatoric strain and spin at each particle, and replaces the volumetric strain
+      !! with the divergence evaluated at the centre of the particle's background cell.
+      real(wp), intent(in)    :: xp(:,:)               !! particle positions at the start of the step (np, 2)
+      real(wp), intent(in)    :: x_node_1(2)           !! position of node 1
+      real(wp), intent(in)    :: x_min(2)              !! bottom-left corner of the domain
+      real(wp), intent(in)    :: h                     !! node spacing
+      integer,  intent(in)    :: n_x                   !! nodes in a row, ghosts included
+      integer,  intent(in)    :: n_y                   !! nodes in a column, ghosts included
+      integer,  intent(in)    :: n_cells(2)            !! number of domain cells in x and y
+      integer,  intent(in)    :: basis                 !! shape functions: BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC
+      real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity
+      real(wp), intent(in)    :: dt                    !! time step
+      real(wp), intent(out)   :: deps(:,:)             !! smoothed particle strain increments (np, 6)
+      real(wp), intent(inout) :: eps(:,:)              !! particle total strains (np, 6)
+      real(wp), intent(inout) :: volp(:)               !! particle volumes, per metre in z
+      real(wp), intent(out)   :: domega(:)             !! angle each particle turns, radians, positive anticlockwise
+
+      ! Local variables
+      integer  :: p_i, a, n_node, cx, cy
+      integer  :: node(MAX_SHP**2)
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
+      real(wp) :: de1, de2, de4, dw, dv_bar, shift, x_p(2), x_c(2)
+
+      do concurrent (p_i = 1:size(volp)) local(a, n_node, cx, cy, node, shp, dshp, de1, de2, de4, dw, dv_bar, shift, x_p, x_c)
+         x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
+         call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+
+         de1 = 0.0_wp; de2 = 0.0_wp; de4 = 0.0_wp; dw = 0.0_wp
+         do a = 1, n_node
+            de1 = de1 + dt * dshp(1, a) * grid_vel(1, node(a))
+            de2 = de2 + dt * dshp(2, a) * grid_vel(2, node(a))
+            de4 = de4 + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
+            dw  = dw  + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
+         end do
+
+         cx = max(1, min(n_cells(1), floor((x_p(1) - x_min(1)) / h) + 1))
+         cy = max(1, min(n_cells(2), floor((x_p(2) - x_min(2)) / h) + 1))
+         x_c(1) = x_min(1) + (real(cx, wp) - 0.5_wp) * h
+         x_c(2) = x_min(2) + (real(cy, wp) - 0.5_wp) * h
+         call shape_functions_2d(x_c, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+
+         dv_bar = 0.0_wp
+         do a = 1, n_node
+            dv_bar = dv_bar + dt * (dshp(1, a) * grid_vel(1, node(a)) + dshp(2, a) * grid_vel(2, node(a)))
+         end do
+
+         shift = 0.5_wp * (dv_bar - (de1 + de2))
+         de1   = de1 + shift
+         de2   = de2 + shift
+
+         deps(p_i, 1) = de1; deps(p_i, 2) = de2; deps(p_i, 3) = 0.0_wp
+         deps(p_i, 4) = de4; deps(p_i, 5) = 0.0_wp; deps(p_i, 6) = 0.0_wp
+         domega(p_i)  = dw
+
+         eps(p_i, 1) = eps(p_i, 1) + de1
+         eps(p_i, 2) = eps(p_i, 2) + de2
+         eps(p_i, 4) = eps(p_i, 4) + de4
+
+         volp(p_i) = volp(p_i) * (1.0_wp + dv_bar)
+      end do
+   end subroutine update_strain_plane_strain_bbar
+
+   pure subroutine update_strain_axisymmetric_bbar(xp, x_node_1, x_min, h, n_x, n_y, n_cells, basis, grid_vel, dt, &
+                                                   deps, eps, volp, domega)
+      !! Axisymmetric strain update with cell-centre B-bar volumetric smoothing (1 pass over particles).
+      !! Computes the deviatoric strain and spin at each particle, and replaces the volumetric strain
+      !! with the axisymmetric divergence (including hoop term) evaluated at the cell centre.
+      real(wp), intent(in)    :: xp(:,:)               !! particle positions at the start of the step (np, 2): r > 0, z
+      real(wp), intent(in)    :: x_node_1(2)           !! position of node 1
+      real(wp), intent(in)    :: x_min(2)              !! bottom-left corner of the domain
+      real(wp), intent(in)    :: h                     !! node spacing
+      integer,  intent(in)    :: n_x                   !! nodes in a row (r), ghosts included
+      integer,  intent(in)    :: n_y                   !! nodes in a column (z), ghosts included
+      integer,  intent(in)    :: n_cells(2)            !! number of domain cells in r and z
+      integer,  intent(in)    :: basis                 !! shape functions: BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC
+      real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity (r, z)
+      real(wp), intent(in)    :: dt                    !! time step
+      real(wp), intent(out)   :: deps(:,:)             !! smoothed particle strain increments (np, 6)
+      real(wp), intent(inout) :: eps(:,:)              !! particle total strains (np, 6)
+      real(wp), intent(inout) :: volp(:)               !! particle ring volumes
+      real(wp), intent(out)   :: domega(:)             !! angle each particle turns in the r-z plane, radians
+
+      ! Local variables
+      integer  :: p_i, a, n_node, cx, cy
+      integer  :: node(MAX_SHP**2)
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
+      real(wp) :: de1, de2, de3, de4, dw, dv_bar, shift, x_p(2), x_c(2)
+
+      do concurrent (p_i = 1:size(volp)) &
+         local(a, n_node, cx, cy, node, shp, dshp, de1, de2, de3, de4, dw, dv_bar, shift, x_p, x_c)
+         x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
+         call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+
+         de1 = 0.0_wp; de2 = 0.0_wp; de3 = 0.0_wp; de4 = 0.0_wp; dw = 0.0_wp
+         do a = 1, n_node
+            de1 = de1 + dt * dshp(1, a) * grid_vel(1, node(a))
+            de2 = de2 + dt * dshp(2, a) * grid_vel(2, node(a))
+            de3 = de3 + dt * (shp(a) / x_p(1)) * grid_vel(1, node(a))
+            de4 = de4 + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
+            dw  = dw  + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
+         end do
+
+         cx = max(1, min(n_cells(1), floor((x_p(1) - x_min(1)) / h) + 1))
+         cy = max(1, min(n_cells(2), floor((x_p(2) - x_min(2)) / h) + 1))
+         x_c(1) = x_min(1) + (real(cx, wp) - 0.5_wp) * h
+         x_c(2) = x_min(2) + (real(cy, wp) - 0.5_wp) * h
+         call shape_functions_2d(x_c, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+
+         dv_bar = 0.0_wp
+         do a = 1, n_node
+            dv_bar = dv_bar + dt * (dshp(1, a) * grid_vel(1, node(a)) + dshp(2, a) * grid_vel(2, node(a)) &
+                                    + (shp(a) / x_c(1)) * grid_vel(1, node(a)))
+         end do
+
+         shift = (dv_bar - (de1 + de2 + de3)) / 3.0_wp
+         de1   = de1 + shift
+         de2   = de2 + shift
+         de3   = de3 + shift
+
+         deps(p_i, 1) = de1; deps(p_i, 2) = de2; deps(p_i, 3) = de3
+         deps(p_i, 4) = de4; deps(p_i, 5) = 0.0_wp; deps(p_i, 6) = 0.0_wp
+         domega(p_i)  = dw
+
+         eps(p_i, 1) = eps(p_i, 1) + de1
+         eps(p_i, 2) = eps(p_i, 2) + de2
+         eps(p_i, 3) = eps(p_i, 3) + de3
+         eps(p_i, 4) = eps(p_i, 4) + de4
+
+         volp(p_i) = volp(p_i) * (1.0_wp + dv_bar)
+      end do
+   end subroutine update_strain_axisymmetric_bbar
+
+   pure subroutine smooth_volumetric_strain(xp, x_min, h, n_cells, geometry, deps, eps, volp)
+      !! Cell-averaged volumetric strain smoothing (B-bar) to relieve volumetric locking.
+      !! Replaces each particle's volumetric strain increment with the volume-weighted average
+      !! over its background cell, preserving the deviatoric part and updating eps and volp.
+      real(wp), intent(in)    :: xp(:,:)      !! particle positions at the start of the step (np, 2)
+      real(wp), intent(in)    :: x_min(2)     !! bottom-left corner of the domain
+      real(wp), intent(in)    :: h            !! cell size
+      integer,  intent(in)    :: n_cells(2)   !! number of domain cells in x and y
+      integer,  intent(in)    :: geometry     !! GEOM_PLANE_STRAIN or GEOM_AXISYMMETRIC
+      real(wp), intent(inout) :: deps(:,:)    !! particle strain increments (np, 6)
+      real(wp), intent(inout) :: eps(:,:)     !! particle total strains (np, 6)
+      real(wp), intent(inout) :: volp(:)      !! particle volumes (already updated by unsmoothed deps)
+
+      ! Local variables
+      integer  :: p_i, cx, cy, c_id, n_tot
+      real(wp) :: c3, inv_d, dv, v0, dv_bar, shift
+      real(wp), allocatable :: cell_vol(:), cell_vdv(:)
+
+      n_tot = n_cells(1) * n_cells(2)
+      allocate(cell_vol(n_tot), source = 0.0_wp)
+      allocate(cell_vdv(n_tot), source = 0.0_wp)
+
+      c3    = merge(1.0_wp, 0.0_wp, geometry == GEOM_AXISYMMETRIC)
+      inv_d = merge(1.0_wp / 3.0_wp, 0.5_wp, geometry == GEOM_AXISYMMETRIC)
+
+      ! Pass 1: accumulate start-of-step volume and volume-weighted volumetric strain per cell
+      do concurrent (p_i = 1:size(volp)) local(cx, cy, c_id, dv, v0) reduce(+: cell_vol, cell_vdv)
+         cx   = max(1, min(n_cells(1), floor((xp(p_i, 1) - x_min(1)) / h) + 1))
+         cy   = max(1, min(n_cells(2), floor((xp(p_i, 2) - x_min(2)) / h) + 1))
+         c_id = (cy - 1) * n_cells(1) + cx
+
+         dv = deps(p_i, 1) + deps(p_i, 2) + c3 * deps(p_i, 3)
+         v0 = volp(p_i) / (1.0_wp + dv)
+
+         cell_vol(c_id) = cell_vol(c_id) + v0
+         cell_vdv(c_id) = cell_vdv(c_id) + v0 * dv
+      end do
+
+      do concurrent (c_id = 1:n_tot)
+         if (cell_vol(c_id) > 0.0_wp) cell_vdv(c_id) = cell_vdv(c_id) / cell_vol(c_id)
+      end do
+
+      ! Pass 2: replace each particle's volumetric part with its cell average, keeping deviatoric intact
+      do concurrent (p_i = 1:size(volp)) local(cx, cy, c_id, dv, v0, dv_bar, shift)
+         cx   = max(1, min(n_cells(1), floor((xp(p_i, 1) - x_min(1)) / h) + 1))
+         cy   = max(1, min(n_cells(2), floor((xp(p_i, 2) - x_min(2)) / h) + 1))
+         c_id = (cy - 1) * n_cells(1) + cx
+
+         dv     = deps(p_i, 1) + deps(p_i, 2) + c3 * deps(p_i, 3)
+         v0     = volp(p_i) / (1.0_wp + dv)
+         dv_bar = cell_vdv(c_id)
+         shift  = inv_d * (dv_bar - dv)
+
+         deps(p_i, 1) = deps(p_i, 1) + shift
+         deps(p_i, 2) = deps(p_i, 2) + shift
+         deps(p_i, 3) = deps(p_i, 3) + c3 * shift
+
+         eps(p_i, 1)  = eps(p_i, 1) + shift
+         eps(p_i, 2)  = eps(p_i, 2) + shift
+         eps(p_i, 3)  = eps(p_i, 3) + c3 * shift
+
+         volp(p_i)    = v0 * (1.0_wp + dv_bar)
+      end do
+   end subroutine smooth_volumetric_strain
 
 end module mod_mpm_g2p
