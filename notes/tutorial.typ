@@ -1642,7 +1642,7 @@ Verified on Cook's membrane (`cooks_membrane_bbar.f90`, $h = 2$ m, `ppc = 2`, ag
   [Cubic],     [93.7% #sym.arrow 91.6%], [95.0% #sym.arrow *94.8%*], [95.3% #sym.arrow *95.0%*], [12.21], [*6.18*], [*6.16*],
 )
 
-- #insight Both methods completely eliminate volumetric locking and pressure checkerboarding across all three bases (every basis converges to the same smooth physical pressure spread $p_"std" approx 6.17$ at $nu = 0.499$).
+- #insight Both methods remove intra-cell volumetric locking across all three bases (every particle inside a cell shares one volumetric strain, cutting Linear's $p_"std"$ at $nu = 0.499$ from 40.14 to 6.16). However, on Linear (Q1/P0), a faint *cell-to-cell* pressure checkerboard mode still remains visible in the pressure field because Q1/P0 violates the LBB (inf--sup) condition.
 - #insight `VOL_CELL_CENTRE` is 1-pass (no cell `reduce`, no atomics on GPU) and gives the best accuracy with Quadratic B-splines (97.8% of the Q9 FEM ref, literally zero locking drop from $nu = 0.30$ to $0.499$).
 
 

@@ -288,29 +288,29 @@ contains
       ! Local variables
       integer  :: p_i, a, n_node
       integer  :: node(MAX_SHP**2)   ! numbers of the nodes the particle feels
-      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), de1, de2, de4, dw, x_p(2)
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), deps_11, deps_22, deps_12, domega_p, x_p(2)
 
-      do concurrent (p_i = 1:size(volp)) local(a, n_node, node, shp, dshp, de1, de2, de4, dw, x_p)
+      do concurrent (p_i = 1:size(volp)) local(a, n_node, node, shp, dshp, deps_11, deps_22, deps_12, domega_p, x_p)
          x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
          call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-         de1 = 0.0_wp; de2 = 0.0_wp; de4 = 0.0_wp; dw = 0.0_wp
+         deps_11 = 0.0_wp; deps_22 = 0.0_wp; deps_12 = 0.0_wp; domega_p = 0.0_wp
          do a = 1, n_node
-            de1 = de1 + dt * dshp(1, a) * grid_vel(1, node(a))
-            de2 = de2 + dt * dshp(2, a) * grid_vel(2, node(a))
-            de4 = de4 + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
-            dw  = dw  + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
+            deps_11  = deps_11  + dt * dshp(1, a) * grid_vel(1, node(a))
+            deps_22  = deps_22  + dt * dshp(2, a) * grid_vel(2, node(a))
+            deps_12  = deps_12  + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
+            domega_p = domega_p + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
          end do
 
-         deps(p_i, 1) = de1; deps(p_i, 2) = de2; deps(p_i, 3) = 0.0_wp
-         deps(p_i, 4) = de4; deps(p_i, 5) = 0.0_wp; deps(p_i, 6) = 0.0_wp
-         domega(p_i)  = dw
+         deps(p_i, 1) = deps_11; deps(p_i, 2) = deps_22; deps(p_i, 3) = 0.0_wp
+         deps(p_i, 4) = deps_12; deps(p_i, 5) = 0.0_wp;  deps(p_i, 6) = 0.0_wp
+         domega(p_i)  = domega_p
 
-         eps(p_i, 1) = eps(p_i, 1) + de1
-         eps(p_i, 2) = eps(p_i, 2) + de2
-         eps(p_i, 4) = eps(p_i, 4) + de4
+         eps(p_i, 1) = eps(p_i, 1) + deps_11
+         eps(p_i, 2) = eps(p_i, 2) + deps_22
+         eps(p_i, 4) = eps(p_i, 4) + deps_12
 
-         volp(p_i) = volp(p_i) * (1.0_wp + de1 + de2)
+         volp(p_i) = volp(p_i) * (1.0_wp + deps_11 + deps_22)
       end do
    end subroutine update_strain_plane_strain
 
@@ -333,31 +333,32 @@ contains
       ! Local variables
       integer  :: p_i, a, n_node
       integer  :: node(MAX_SHP**2)   ! numbers of the nodes the particle feels
-      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), de1, de2, de3, de4, dw, x_p(2)
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), deps_11, deps_22, deps_33, deps_12, domega_p, x_p(2)
 
-      do concurrent (p_i = 1:size(volp)) local(a, n_node, node, shp, dshp, de1, de2, de3, de4, dw, x_p)
+      do concurrent (p_i = 1:size(volp)) &
+         local(a, n_node, node, shp, dshp, deps_11, deps_22, deps_33, deps_12, domega_p, x_p)
          x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
          call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-         de1 = 0.0_wp; de2 = 0.0_wp; de3 = 0.0_wp; de4 = 0.0_wp; dw = 0.0_wp
+         deps_11 = 0.0_wp; deps_22 = 0.0_wp; deps_33 = 0.0_wp; deps_12 = 0.0_wp; domega_p = 0.0_wp
          do a = 1, n_node
-            de1 = de1 + dt * dshp(1, a) * grid_vel(1, node(a))
-            de2 = de2 + dt * dshp(2, a) * grid_vel(2, node(a))
-            de3 = de3 + dt * shp(a)/xp(p_i, 1) * grid_vel(1, node(a))
-            de4 = de4 + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
-            dw  = dw  + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
+            deps_11  = deps_11  + dt * dshp(1, a) * grid_vel(1, node(a))
+            deps_22  = deps_22  + dt * dshp(2, a) * grid_vel(2, node(a))
+            deps_33  = deps_33  + dt * shp(a)/xp(p_i, 1) * grid_vel(1, node(a))
+            deps_12  = deps_12  + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
+            domega_p = domega_p + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
          end do
 
-         deps(p_i, 1) = de1; deps(p_i, 2) = de2; deps(p_i, 3) = de3
-         deps(p_i, 4) = de4; deps(p_i, 5) = 0.0_wp; deps(p_i, 6) = 0.0_wp
-         domega(p_i)  = dw
+         deps(p_i, 1) = deps_11; deps(p_i, 2) = deps_22; deps(p_i, 3) = deps_33
+         deps(p_i, 4) = deps_12; deps(p_i, 5) = 0.0_wp;  deps(p_i, 6) = 0.0_wp
+         domega(p_i)  = domega_p
 
-         eps(p_i, 1) = eps(p_i, 1) + de1
-         eps(p_i, 2) = eps(p_i, 2) + de2
-         eps(p_i, 3) = eps(p_i, 3) + de3
-         eps(p_i, 4) = eps(p_i, 4) + de4
+         eps(p_i, 1) = eps(p_i, 1) + deps_11
+         eps(p_i, 2) = eps(p_i, 2) + deps_22
+         eps(p_i, 3) = eps(p_i, 3) + deps_33
+         eps(p_i, 4) = eps(p_i, 4) + deps_12
 
-         volp(p_i) = volp(p_i) * (1.0_wp + de1 + de2 + de3)
+         volp(p_i) = volp(p_i) * (1.0_wp + deps_11 + deps_22 + deps_33)
       end do
    end subroutine update_strain_axisymmetric
 
@@ -412,47 +413,49 @@ contains
       real(wp), intent(out)   :: domega(:)             !! angle each particle turns, radians, positive anticlockwise
 
       ! Local variables
-      integer  :: p_i, a, n_node, cx, cy
+      integer  :: p_i, a, n_node, cell_x, cell_y
       integer  :: node(MAX_SHP**2)
       real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
-      real(wp) :: de1, de2, de4, dw, dv_bar, shift, x_p(2), x_c(2)
+      real(wp) :: deps_11, deps_22, deps_12, domega_p, deps_vol_bar, deps_vol_shift, x_p(2), x_cell(2)
 
-      do concurrent (p_i = 1:size(volp)) local(a, n_node, cx, cy, node, shp, dshp, de1, de2, de4, dw, dv_bar, shift, x_p, x_c)
+      do concurrent (p_i = 1:size(volp)) &
+         local(a, n_node, cell_x, cell_y, node, shp, dshp, deps_11, deps_22, deps_12, domega_p, &
+               deps_vol_bar, deps_vol_shift, x_p, x_cell)
          x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
          call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-         de1 = 0.0_wp; de2 = 0.0_wp; de4 = 0.0_wp; dw = 0.0_wp
+         deps_11 = 0.0_wp; deps_22 = 0.0_wp; deps_12 = 0.0_wp; domega_p = 0.0_wp
          do a = 1, n_node
-            de1 = de1 + dt * dshp(1, a) * grid_vel(1, node(a))
-            de2 = de2 + dt * dshp(2, a) * grid_vel(2, node(a))
-            de4 = de4 + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
-            dw  = dw  + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
+            deps_11  = deps_11  + dt * dshp(1, a) * grid_vel(1, node(a))
+            deps_22  = deps_22  + dt * dshp(2, a) * grid_vel(2, node(a))
+            deps_12  = deps_12  + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
+            domega_p = domega_p + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
          end do
 
-         cx = max(1, min(n_cells(1), floor((x_p(1) - x_min(1)) / h) + 1))
-         cy = max(1, min(n_cells(2), floor((x_p(2) - x_min(2)) / h) + 1))
-         x_c(1) = x_min(1) + (real(cx, wp) - 0.5_wp) * h
-         x_c(2) = x_min(2) + (real(cy, wp) - 0.5_wp) * h
-         call shape_functions_2d(x_c, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+         cell_x = max(1, min(n_cells(1), floor((x_p(1) - x_min(1)) / h) + 1))
+         cell_y = max(1, min(n_cells(2), floor((x_p(2) - x_min(2)) / h) + 1))
+         x_cell(1) = x_min(1) + (real(cell_x, wp) - 0.5_wp) * h
+         x_cell(2) = x_min(2) + (real(cell_y, wp) - 0.5_wp) * h
+         call shape_functions_2d(x_cell, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-         dv_bar = 0.0_wp
+         deps_vol_bar = 0.0_wp
          do a = 1, n_node
-            dv_bar = dv_bar + dt * (dshp(1, a) * grid_vel(1, node(a)) + dshp(2, a) * grid_vel(2, node(a)))
+            deps_vol_bar = deps_vol_bar + dt * (dshp(1, a) * grid_vel(1, node(a)) + dshp(2, a) * grid_vel(2, node(a)))
          end do
 
-         shift = 0.5_wp * (dv_bar - (de1 + de2))
-         de1   = de1 + shift
-         de2   = de2 + shift
+         deps_vol_shift = 0.5_wp * (deps_vol_bar - (deps_11 + deps_22))
+         deps_11 = deps_11 + deps_vol_shift
+         deps_22 = deps_22 + deps_vol_shift
 
-         deps(p_i, 1) = de1; deps(p_i, 2) = de2; deps(p_i, 3) = 0.0_wp
-         deps(p_i, 4) = de4; deps(p_i, 5) = 0.0_wp; deps(p_i, 6) = 0.0_wp
-         domega(p_i)  = dw
+         deps(p_i, 1) = deps_11; deps(p_i, 2) = deps_22; deps(p_i, 3) = 0.0_wp
+         deps(p_i, 4) = deps_12; deps(p_i, 5) = 0.0_wp;  deps(p_i, 6) = 0.0_wp
+         domega(p_i)  = domega_p
 
-         eps(p_i, 1) = eps(p_i, 1) + de1
-         eps(p_i, 2) = eps(p_i, 2) + de2
-         eps(p_i, 4) = eps(p_i, 4) + de4
+         eps(p_i, 1) = eps(p_i, 1) + deps_11
+         eps(p_i, 2) = eps(p_i, 2) + deps_22
+         eps(p_i, 4) = eps(p_i, 4) + deps_12
 
-         volp(p_i) = volp(p_i) * (1.0_wp + dv_bar)
+         volp(p_i) = volp(p_i) * (1.0_wp + deps_vol_bar)
       end do
    end subroutine update_strain_plane_strain_bbar
 
@@ -477,52 +480,53 @@ contains
       real(wp), intent(out)   :: domega(:)             !! angle each particle turns in the r-z plane, radians
 
       ! Local variables
-      integer  :: p_i, a, n_node, cx, cy
+      integer  :: p_i, a, n_node, cell_x, cell_y
       integer  :: node(MAX_SHP**2)
       real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
-      real(wp) :: de1, de2, de3, de4, dw, dv_bar, shift, x_p(2), x_c(2)
+      real(wp) :: deps_11, deps_22, deps_33, deps_12, domega_p, deps_vol_bar, deps_vol_shift, x_p(2), x_cell(2)
 
       do concurrent (p_i = 1:size(volp)) &
-         local(a, n_node, cx, cy, node, shp, dshp, de1, de2, de3, de4, dw, dv_bar, shift, x_p, x_c)
+         local(a, n_node, cell_x, cell_y, node, shp, dshp, deps_11, deps_22, deps_33, deps_12, domega_p, &
+               deps_vol_bar, deps_vol_shift, x_p, x_cell)
          x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
          call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-         de1 = 0.0_wp; de2 = 0.0_wp; de3 = 0.0_wp; de4 = 0.0_wp; dw = 0.0_wp
+         deps_11 = 0.0_wp; deps_22 = 0.0_wp; deps_33 = 0.0_wp; deps_12 = 0.0_wp; domega_p = 0.0_wp
          do a = 1, n_node
-            de1 = de1 + dt * dshp(1, a) * grid_vel(1, node(a))
-            de2 = de2 + dt * dshp(2, a) * grid_vel(2, node(a))
-            de3 = de3 + dt * (shp(a) / x_p(1)) * grid_vel(1, node(a))
-            de4 = de4 + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
-            dw  = dw  + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
+            deps_11  = deps_11  + dt * dshp(1, a) * grid_vel(1, node(a))
+            deps_22  = deps_22  + dt * dshp(2, a) * grid_vel(2, node(a))
+            deps_33  = deps_33  + dt * (shp(a) / x_p(1)) * grid_vel(1, node(a))
+            deps_12  = deps_12  + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
+            domega_p = domega_p + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
          end do
 
-         cx = max(1, min(n_cells(1), floor((x_p(1) - x_min(1)) / h) + 1))
-         cy = max(1, min(n_cells(2), floor((x_p(2) - x_min(2)) / h) + 1))
-         x_c(1) = x_min(1) + (real(cx, wp) - 0.5_wp) * h
-         x_c(2) = x_min(2) + (real(cy, wp) - 0.5_wp) * h
-         call shape_functions_2d(x_c, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+         cell_x = max(1, min(n_cells(1), floor((x_p(1) - x_min(1)) / h) + 1))
+         cell_y = max(1, min(n_cells(2), floor((x_p(2) - x_min(2)) / h) + 1))
+         x_cell(1) = x_min(1) + (real(cell_x, wp) - 0.5_wp) * h
+         x_cell(2) = x_min(2) + (real(cell_y, wp) - 0.5_wp) * h
+         call shape_functions_2d(x_cell, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-         dv_bar = 0.0_wp
+         deps_vol_bar = 0.0_wp
          do a = 1, n_node
-            dv_bar = dv_bar + dt * (dshp(1, a) * grid_vel(1, node(a)) + dshp(2, a) * grid_vel(2, node(a)) &
-                                    + (shp(a) / x_c(1)) * grid_vel(1, node(a)))
+            deps_vol_bar = deps_vol_bar + dt * (dshp(1, a) * grid_vel(1, node(a)) + dshp(2, a) * grid_vel(2, node(a)) &
+                                                + (shp(a) / x_cell(1)) * grid_vel(1, node(a)))
          end do
 
-         shift = (dv_bar - (de1 + de2 + de3)) / 3.0_wp
-         de1   = de1 + shift
-         de2   = de2 + shift
-         de3   = de3 + shift
+         deps_vol_shift = (deps_vol_bar - (deps_11 + deps_22 + deps_33)) / 3.0_wp
+         deps_11 = deps_11 + deps_vol_shift
+         deps_22 = deps_22 + deps_vol_shift
+         deps_33 = deps_33 + deps_vol_shift
 
-         deps(p_i, 1) = de1; deps(p_i, 2) = de2; deps(p_i, 3) = de3
-         deps(p_i, 4) = de4; deps(p_i, 5) = 0.0_wp; deps(p_i, 6) = 0.0_wp
-         domega(p_i)  = dw
+         deps(p_i, 1) = deps_11; deps(p_i, 2) = deps_22; deps(p_i, 3) = deps_33
+         deps(p_i, 4) = deps_12; deps(p_i, 5) = 0.0_wp;  deps(p_i, 6) = 0.0_wp
+         domega(p_i)  = domega_p
 
-         eps(p_i, 1) = eps(p_i, 1) + de1
-         eps(p_i, 2) = eps(p_i, 2) + de2
-         eps(p_i, 3) = eps(p_i, 3) + de3
-         eps(p_i, 4) = eps(p_i, 4) + de4
+         eps(p_i, 1) = eps(p_i, 1) + deps_11
+         eps(p_i, 2) = eps(p_i, 2) + deps_22
+         eps(p_i, 3) = eps(p_i, 3) + deps_33
+         eps(p_i, 4) = eps(p_i, 4) + deps_12
 
-         volp(p_i) = volp(p_i) * (1.0_wp + dv_bar)
+         volp(p_i) = volp(p_i) * (1.0_wp + deps_vol_bar)
       end do
    end subroutine update_strain_axisymmetric_bbar
 
@@ -540,54 +544,55 @@ contains
       real(wp), intent(inout) :: volp(:)      !! particle volumes (already updated by unsmoothed deps)
 
       ! Local variables
-      integer  :: p_i, cx, cy, c_id, n_tot
-      real(wp) :: c3, inv_d, dv, v0, dv_bar, shift
-      real(wp), allocatable :: cell_vol(:), cell_vdv(:)
+      integer  :: p_i, cell_x, cell_y, cell_id, n_cells_total
+      real(wp) :: hoop_weight, inv_n_normal, deps_vol, vol_start, deps_vol_bar, deps_vol_shift
+      real(wp), allocatable :: cell_vol(:), cell_vol_deps(:)
 
-      n_tot = n_cells(1) * n_cells(2)
-      allocate(cell_vol(n_tot), source = 0.0_wp)
-      allocate(cell_vdv(n_tot), source = 0.0_wp)
+      n_cells_total = n_cells(1) * n_cells(2)
+      allocate(cell_vol(n_cells_total), source = 0.0_wp)
+      allocate(cell_vol_deps(n_cells_total), source = 0.0_wp)
 
-      c3    = merge(1.0_wp, 0.0_wp, geometry == GEOM_AXISYMMETRIC)
-      inv_d = merge(1.0_wp / 3.0_wp, 0.5_wp, geometry == GEOM_AXISYMMETRIC)
+      hoop_weight  = merge(1.0_wp, 0.0_wp, geometry == GEOM_AXISYMMETRIC)
+      inv_n_normal = merge(1.0_wp / 3.0_wp, 0.5_wp, geometry == GEOM_AXISYMMETRIC)
 
       ! Pass 1: accumulate start-of-step volume and volume-weighted volumetric strain per cell
-      do concurrent (p_i = 1:size(volp)) local(cx, cy, c_id, dv, v0) reduce(+: cell_vol, cell_vdv)
-         cx   = max(1, min(n_cells(1), floor((xp(p_i, 1) - x_min(1)) / h) + 1))
-         cy   = max(1, min(n_cells(2), floor((xp(p_i, 2) - x_min(2)) / h) + 1))
-         c_id = (cy - 1) * n_cells(1) + cx
+      do concurrent (p_i = 1:size(volp)) local(cell_x, cell_y, cell_id, deps_vol, vol_start) &
+         reduce(+: cell_vol, cell_vol_deps)
+         cell_x  = max(1, min(n_cells(1), floor((xp(p_i, 1) - x_min(1)) / h) + 1))
+         cell_y  = max(1, min(n_cells(2), floor((xp(p_i, 2) - x_min(2)) / h) + 1))
+         cell_id = (cell_y - 1) * n_cells(1) + cell_x
 
-         dv = deps(p_i, 1) + deps(p_i, 2) + c3 * deps(p_i, 3)
-         v0 = volp(p_i) / (1.0_wp + dv)
+         deps_vol  = deps(p_i, 1) + deps(p_i, 2) + hoop_weight * deps(p_i, 3)
+         vol_start = volp(p_i) / (1.0_wp + deps_vol)
 
-         cell_vol(c_id) = cell_vol(c_id) + v0
-         cell_vdv(c_id) = cell_vdv(c_id) + v0 * dv
+         cell_vol(cell_id)      = cell_vol(cell_id)      + vol_start
+         cell_vol_deps(cell_id) = cell_vol_deps(cell_id) + vol_start * deps_vol
       end do
 
-      do concurrent (c_id = 1:n_tot)
-         if (cell_vol(c_id) > 0.0_wp) cell_vdv(c_id) = cell_vdv(c_id) / cell_vol(c_id)
+      do concurrent (cell_id = 1:n_cells_total)
+         if (cell_vol(cell_id) > 0.0_wp) cell_vol_deps(cell_id) = cell_vol_deps(cell_id) / cell_vol(cell_id)
       end do
 
       ! Pass 2: replace each particle's volumetric part with its cell average, keeping deviatoric intact
-      do concurrent (p_i = 1:size(volp)) local(cx, cy, c_id, dv, v0, dv_bar, shift)
-         cx   = max(1, min(n_cells(1), floor((xp(p_i, 1) - x_min(1)) / h) + 1))
-         cy   = max(1, min(n_cells(2), floor((xp(p_i, 2) - x_min(2)) / h) + 1))
-         c_id = (cy - 1) * n_cells(1) + cx
+      do concurrent (p_i = 1:size(volp)) local(cell_x, cell_y, cell_id, deps_vol, vol_start, deps_vol_bar, deps_vol_shift)
+         cell_x  = max(1, min(n_cells(1), floor((xp(p_i, 1) - x_min(1)) / h) + 1))
+         cell_y  = max(1, min(n_cells(2), floor((xp(p_i, 2) - x_min(2)) / h) + 1))
+         cell_id = (cell_y - 1) * n_cells(1) + cell_x
 
-         dv     = deps(p_i, 1) + deps(p_i, 2) + c3 * deps(p_i, 3)
-         v0     = volp(p_i) / (1.0_wp + dv)
-         dv_bar = cell_vdv(c_id)
-         shift  = inv_d * (dv_bar - dv)
+         deps_vol       = deps(p_i, 1) + deps(p_i, 2) + hoop_weight * deps(p_i, 3)
+         vol_start      = volp(p_i) / (1.0_wp + deps_vol)
+         deps_vol_bar   = cell_vol_deps(cell_id)
+         deps_vol_shift = inv_n_normal * (deps_vol_bar - deps_vol)
 
-         deps(p_i, 1) = deps(p_i, 1) + shift
-         deps(p_i, 2) = deps(p_i, 2) + shift
-         deps(p_i, 3) = deps(p_i, 3) + c3 * shift
+         deps(p_i, 1) = deps(p_i, 1) + deps_vol_shift
+         deps(p_i, 2) = deps(p_i, 2) + deps_vol_shift
+         deps(p_i, 3) = deps(p_i, 3) + hoop_weight * deps_vol_shift
 
-         eps(p_i, 1)  = eps(p_i, 1) + shift
-         eps(p_i, 2)  = eps(p_i, 2) + shift
-         eps(p_i, 3)  = eps(p_i, 3) + c3 * shift
+         eps(p_i, 1)  = eps(p_i, 1) + deps_vol_shift
+         eps(p_i, 2)  = eps(p_i, 2) + deps_vol_shift
+         eps(p_i, 3)  = eps(p_i, 3) + hoop_weight * deps_vol_shift
 
-         volp(p_i)    = v0 * (1.0_wp + dv_bar)
+         volp(p_i)    = vol_start * (1.0_wp + deps_vol_bar)
       end do
    end subroutine smooth_volumetric_strain
 
