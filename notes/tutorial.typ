@@ -1611,6 +1611,23 @@ Parametric study (`cooks_membrane_study.f90`, 42 runs in 86.8 s with `ifx --prof
 - #insight *Volumetric locking on coarse grids:* at $h = 8$ m and $nu = 0.495$, linear drops 18 percentage points relative to its $nu = 0.30$ value (76.4% #sym.arrow 58.4%), whereas quadratic drops only 2.2 points (81.3% #sym.arrow 79.1%).
 - #insight *Adding MPs/cell makes linear locking worse:* at $nu = 0.495$, 1 MP/cell acts like reduced integration (90.3%), while going to 4 MPs/cell over-constrains $nabla dot bold(v) = 0$ on each Q1 cell and drops the tip deflection to 88.0%; 9 and 16 MPs/cell barely recover (88.2%, 88.8%). Quadratic and cubic improve monotonically with `ppc` (up to 94.3% and 94.6% at 16 MPs/cell).
 
+=== S11.6 GPU offloading, `(np, ncomp)` layout benchmark, and cell sorting (2026-12-29)
+
+Reviewed AMD ROCm (`amdflang` targeting `gfx1100` / RX 7900 XTX), NVIDIA (`nvfortran` `-stdpar=gpu`, OpenMP target, OpenACC), and Jorge Gálvez Vallejo's `do concurrent` notes (`jorgeg94.github.io/posts/2025.11.21-doconcurrent/`).
+
+- *What changes in `fortMPM` for GPUs:* (1) replace full-grid `reduce(+:grid_mass, grid_mom)` in P2G and `internal_force` with atomics or cell-sorted scatters; (2) wrap the time loop in an explicit device data region (`!$omp target data`) so arrays stay resident on the GPU; (3) mark `critical-soil-models` routines device-callable (`!$omp declare target`); (4) sort particles by grid cell periodically so consecutive threads in a warp/wavefront access nearby grid nodes (random particle order causes uncoalesced grid accesses and atomic contention even if particle arrays are stride-1).
+- *CPU overhead of GPU-preferred `(np, ncomp)` layout* (tested on branch `bench-gpu-layout`, `ifx --profile native`, 2D plane strain, Quadratic B-splines, MUSL, 8 threads, ms/step):
+#table(
+  columns: 5,
+  table.header([*Case*], [*`np`*], [*`(ncomp, np)`*], [*`(np, ncomp)`*], [*Change*]),
+  [Elastic 40k],      [40 000],  [5.33],  [4.55],  [$-14.7\%$],
+  [Mohr-Coulomb 40k], [40 000],  [18.27], [18.19], [$-0.5\%$],
+  [Elastic 490k],     [490 000], [62.13], [65.21], [$+5.0\%$],
+  [Mohr-Coulomb 490k],[490 000], [79.13], [79.69], [$+0.7\%$],
+)
+- #insight No need to maintain dual `#ifdef` layouts: `(np, ncomp)` actually speeds up `map_to_grid` on CPU and adds only $+0.7\%$ to $+5.0\%$ overall at 490k particles. Stay on `(ncomp, np)` while CPU-only, and flip once cleanly if/when starting the GPU port.
+
+
 
 
 
