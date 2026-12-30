@@ -29,3 +29,16 @@ jobs:
           cache: true
       - name: Run test suite (ifx release)
         run: pixi run -e ifx test
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.8.1
+        with:
+          environments: default
+          cache: true
+      - name: Run test suite (gfortran debug)
+        run: pixi run test-gfortran
+      - name: Run test suite (gfortran release)
+        run: pixi run test

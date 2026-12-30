@@ -1,9 +1,11 @@
 # The environments to build and test fortMPM. Install pixi (https://pixi.sh), then:
 #
-#   pixi run test                    every test, with ifx, compiled for speed
-#   pixi run test-debug              the same with array and other checks: slower to run, finds more
+#   pixi run test                    every test (ifx release on Linux; gfortran release on Windows)
+#   pixi run test-debug              the same with array and other checks: slower to run, finds more (Linux/ifx)
 #   pixi run notes                   notes/fortmpm.pdf
-#   pixi shell -e ifx                a shell with ifx, to use fpm directly; leave with: exit
+#   pixi run deps-local              switch fpm.toml to sibling folders if present (skip-worktree)
+#   pixi run deps-github             restore GitHub URLs in fpm.toml
+#   pixi shell -e ifx                a shell with ifx, to use fpm directly; leave with: exit (Linux)
 #
 # With other compilers: test-lfortran, test-gfortran.
 # Examples, plotting and the GUI live in the sibling repository ../fortMPM-analysis.
@@ -12,59 +14,82 @@
 [workspace]
 name = "fortmpm"
 channels = ["conda-forge"]
-platforms = ["linux-64"]
+platforms = ["linux-64", "win-64"]
 
 [dependencies]
 fpm = "0.14.*"
-gfortran = "15.2.*"
-gcc = "15.2.*"              # C sources in the dependencies, and linking for LFortran
-llvm-openmp = "*"           # libomp, the OpenMP library LFortran uses
 typst = "*"
-
-# LFortran is not in the list: release 0.71.0 cannot build critical-soil-models. The script finds a development build.
-[activation]
-scripts = ["scripts/activate.sh"]
-
-[activation.env]
-FPM_FC = "lfortran"
-LFORTRAN_LINKER = "gcc"
 
 [tasks]
 notes = "typst compile --root . notes/fortmpm.typ"
+
+# ---- Linux --------------------------------------------------------------------------------------------------------------------
+[target.linux-64.dependencies]
+gfortran = "15.2.*"
+gcc = "15.2.*"              # C sources in the dependencies, and linking for LFortran
+llvm-openmp = "*"           # libomp, the OpenMP library LFortran uses
+
+# LFortran is not in the list: release 0.71.0 cannot build critical-soil-models. The script finds a development build.
+[target.linux-64.activation]
+scripts = ["scripts/activate.sh"]
+
+[target.linux-64.activation.env]
+FPM_FC = "lfortran"
+LFORTRAN_LINKER = "gcc"
+
+[target.linux-64.tasks]
 deps-local  = "scripts/deps.sh local"
 deps-github = "scripts/deps.sh github"
 
-[tasks.test-lfortran]
+[target.linux-64.tasks.test-lfortran]
 cmd = "scripts/fpm.sh test --profile debug"
 
 # Fastest runtime for large solver runs (no fplotlib); cross-check against ifx (-fp-model=precise) when validating
-[tasks.test-lfortran-release]
+[target.linux-64.tasks.test-lfortran-release]
 cmd = "scripts/fpm.sh test --profile release"
 env = { OMP_NUM_THREADS = "8" }
 
 # One thread for the tests: test-drive runs them in parallel, and with gfortran that crashed in 4 of 200 runs
-[tasks.test-gfortran]
+[target.linux-64.tasks.test-gfortran]
 cmd = "scripts/fpm.sh test --profile debug --runner 'env OMP_NUM_THREADS=1'"
 env = { FPM_FC = "gfortran" }
 
-# ifx is the default: quick to build, and close to the fastest programs. Not open source: Intel's licence applies.
+# ---- Windows ------------------------------------------------------------------------------------------------------------------
+[target.win-64.dependencies]
+gfortran_win-64 = "*"
+gcc_win-64 = "*"
+
+[target.win-64.tasks]
+deps-local  = "powershell -ExecutionPolicy Bypass -File scripts/deps.ps1 local"
+deps-github = "powershell -ExecutionPolicy Bypass -File scripts/deps.ps1 github"
+
+[target.win-64.tasks.test]
+cmd = "fpm test --profile release"
+env = { FPM_FC = "gfortran", OMP_NUM_THREADS = "1" }
+
+[target.win-64.tasks.test-gfortran]
+cmd = "fpm test --profile debug"
+env = { FPM_FC = "gfortran", OMP_NUM_THREADS = "1" }
+
+# ---- Optional Linux features --------------------------------------------------------------------------------------------------
+# ifx is the default on Linux: quick to build, and close to the fastest programs. Not open source: Intel's licence applies.
 # It has its own environment, which pixi downloads the first time a task needs it. gcc compiles the C sources.
-[feature.ifx.dependencies]
+[feature.ifx.target.linux-64.dependencies]
 ifx_linux-64 = "2026.*"
 
-[feature.ifx.activation.env]
+[feature.ifx.target.linux-64.activation.env]
 FPM_FC = "ifx"
 FPM_CC = "gcc"
 FPM_LDFLAGS = "-Wl,-rpath,$CONDA_PREFIX/lib"
 
-[feature.ifx.tasks.test]
+[feature.ifx.target.linux-64.tasks.test]
 cmd = "scripts/fpm.sh test --profile release"
 
-[feature.ifx.tasks.test-debug]
+[feature.ifx.target.linux-64.tasks.test-debug]
 cmd = "scripts/fpm.sh test --profile debug"
 
 # Only to compare speed. No tasks: see the notes for the flags it needs
-[feature.flang.dependencies]
+[feature.flang.target.linux-64.dependencies]
 flang = "23.*"
 flang-rt_linux-64 = "23.*"
 
