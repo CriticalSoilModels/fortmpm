@@ -185,7 +185,7 @@ contains
             call check(error, all(abs(block%x(:, 2) - block%x_start(:, 2) + g*dt**2*n*(n + 1)/2) < tol), &
                        "wrong displacement in y")
             if (allocated(error)) return
-            call check(error, all(abs(block%eps) < tol), "a thrown block must not strain")
+            call check(error, all(abs(block%deps) < tol), "a thrown block must not strain")
             if (allocated(error)) return
          end do
       end do

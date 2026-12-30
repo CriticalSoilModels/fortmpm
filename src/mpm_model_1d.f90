@@ -76,7 +76,6 @@ module mod_mpm_model_1d
       real(wp), allocatable :: vel(:)        !! velocities
       real(wp), allocatable :: c_affine(:)   !! affine velocity gradients for APIC (np)
       real(wp), allocatable :: vol(:)        !! volumes, for a unit cross-section
-      real(wp), allocatable :: eps(:,:)      !! total strains (np, 6), tension positive
       real(wp), allocatable :: deps(:,:)     !! strain increments of the last step (np, 6)
       real(wp), allocatable :: sig(:,:)      !! stresses (np, 6), tension positive
       integer,  allocatable :: mat(:)        !! material numbers, 1 unless changed
@@ -187,7 +186,6 @@ contains
       allocate(particles%m(np), source = rho*(length/np))
       allocate(particles%vel(np), source = 0.0_wp)
       allocate(particles%c_affine(np), source = 0.0_wp)
-      allocate(particles%eps(np, 6), source = 0.0_wp)
       allocate(particles%deps(np, 6), source = 0.0_wp)
       allocate(particles%sig(np, 6), source = 0.0_wp)
       allocate(particles%f_ext(np), source = 0.0_wp)
@@ -259,7 +257,7 @@ contains
 
       ! Strain before move, so the gradients are at the old positions
       call update_strain_1d(particles%x, grid%x_node_1, grid%h, grid%nn, grid%basis, grid%vel_strain, dt, &
-                            particles%deps, particles%eps, particles%vol)
+                            particles%deps, particles%vol)
 
       call move_particles(grid%x_node_1, grid%h, grid%nn, grid%basis, grid%vel, dt, particles%x)
 

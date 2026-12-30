@@ -21,7 +21,7 @@ contains
          new_unittest("strain, one particle (S5.1)", test_strain_s51), &
          new_unittest("strain, rigid motion gives none", test_strain_rigid), &
          new_unittest("strain, uniform stretch", test_strain_stretch), &
-         new_unittest("strain adds to the old strain and volume", test_strain_accumulates), &
+         new_unittest("strain scales the old volume", test_strain_accumulates), &
          new_unittest("move, one particle (S5.1)", test_move_s51), &
          new_unittest("move, rigid motion and stretch", test_move_fields), &
          new_unittest("strain, quadratic, one particle", test_strain_quadratic), &
@@ -32,16 +32,15 @@ contains
 
    subroutine test_strain_s51(error)
       type(error_type), allocatable, intent(out) :: error
-      call check_strain(error, grid_vel=[1.0_wp, 3.0_wp], h=1.0_wp, xp=[0.25_wp], eps_old=[0.0_wp], &
-                        vol_old=[1.0_wp], deps_exact=[0.2_wp], eps_exact=[0.2_wp], vol_exact=[1.2_wp])
+      call check_strain(error, grid_vel=[1.0_wp, 3.0_wp], h=1.0_wp, xp=[0.25_wp], &
+                        vol_old=[1.0_wp], deps_exact=[0.2_wp], vol_exact=[1.2_wp])
    end subroutine test_strain_s51
 
    subroutine test_strain_rigid(error)
       type(error_type), allocatable, intent(out) :: error
       call check_strain(error, grid_vel=[2.0_wp, 2.0_wp, 2.0_wp], h=1.0_wp, xp=[0.25_wp, 0.75_wp, 1.5_wp], &
-                        eps_old=[0.0_wp, 0.0_wp, 0.0_wp], vol_old=[1.0_wp, 1.0_wp, 1.0_wp], &
-                        deps_exact=[0.0_wp, 0.0_wp, 0.0_wp], eps_exact=[0.0_wp, 0.0_wp, 0.0_wp], &
-                        vol_exact=[1.0_wp, 1.0_wp, 1.0_wp])
+                        vol_old=[1.0_wp, 1.0_wp, 1.0_wp], &
+                        deps_exact=[0.0_wp, 0.0_wp, 0.0_wp], vol_exact=[1.0_wp, 1.0_wp, 1.0_wp])
    end subroutine test_strain_rigid
 
    ! Grid velocity v = x (nodes at 0, 0.5, 1, 1.5): every particle gets deps = 0.1
@@ -49,42 +48,37 @@ contains
    subroutine test_strain_stretch(error)
       type(error_type), allocatable, intent(out) :: error
       call check_strain(error, grid_vel=[0.0_wp, 0.5_wp, 1.0_wp, 1.5_wp], h=0.5_wp, xp=[0.1_wp, 0.6_wp, 1.2_wp], &
-                        eps_old=[0.0_wp, 0.0_wp, 0.0_wp], vol_old=[1.0_wp, 0.5_wp, 2.0_wp], &
-                        deps_exact=[0.1_wp, 0.1_wp, 0.1_wp], eps_exact=[0.1_wp, 0.1_wp, 0.1_wp], &
-                        vol_exact=[1.1_wp, 0.55_wp, 2.2_wp])
+                        vol_old=[1.0_wp, 0.5_wp, 2.0_wp], &
+                        deps_exact=[0.1_wp, 0.1_wp, 0.1_wp], vol_exact=[1.1_wp, 0.55_wp, 2.2_wp])
    end subroutine test_strain_stretch
 
    subroutine test_strain_accumulates(error)
       type(error_type), allocatable, intent(out) :: error
-      call check_strain(error, grid_vel=[1.0_wp, 3.0_wp], h=1.0_wp, xp=[0.25_wp], eps_old=[0.05_wp], &
-                        vol_old=[2.0_wp], deps_exact=[0.2_wp], eps_exact=[0.25_wp], vol_exact=[2.4_wp])
+      call check_strain(error, grid_vel=[1.0_wp, 3.0_wp], h=1.0_wp, xp=[0.25_wp], &
+                        vol_old=[2.0_wp], deps_exact=[0.2_wp], vol_exact=[2.4_wp])
    end subroutine test_strain_accumulates
 
-   subroutine check_strain(error, grid_vel, h, xp, eps_old, vol_old, deps_exact, eps_exact, vol_exact)
+   subroutine check_strain(error, grid_vel, h, xp, vol_old, deps_exact, vol_exact)
       type(error_type), allocatable, intent(out) :: error
-      real(wp), intent(in) :: grid_vel(:), h, xp(:), eps_old(:), vol_old(:), deps_exact(:), eps_exact(:), vol_exact(:)
-      real(wp) :: deps(size(xp), 6), eps(size(xp), 6), vol(size(xp))
+      real(wp), intent(in) :: grid_vel(:), h, xp(:), vol_old(:), deps_exact(:), vol_exact(:)
+      real(wp) :: deps(size(xp), 6), vol(size(xp))
       integer  :: p, j
 
       deps = 99.0_wp   ! leftovers from a previous step
-      eps = in_component_1(eps_old, 0.0_wp)
       vol = vol_old
-      call update_strain_1d(xp, 0.0_wp, h, size(grid_vel), BASIS_LINEAR, grid_vel, 0.1_wp, deps, eps, vol)
+      call update_strain_1d(xp, 0.0_wp, h, size(grid_vel), BASIS_LINEAR, grid_vel, 0.1_wp, deps, vol)
 
       write(error_unit, '(a, f5.2, a)') "       x_node_1 = 0, h =", h, ", dt = 0.1"
       do j = 1, size(grid_vel)
          write(error_unit, '(a, i0, a, f8.4)') "       node ", j, ": velocity", grid_vel(j)
       end do
-      write(error_unit, '(a)') "                                    deps: got  expected     eps: got  expected" // &
-                               "     vol: got  expected"
+      write(error_unit, '(a)') "                                    deps: got  expected     vol: got  expected"
       do p = 1, size(xp)
-         write(error_unit, '(a, i0, a, f5.2, a, f6.3, a, f6.3, 3(2f10.4))') "       particle ", p, " at", xp(p), &
-            ", eps", eps_old(p), ", vol", vol_old(p), deps(p, 1), deps_exact(p), eps(p, 1), eps_exact(p), vol(p), vol_exact(p)
+         write(error_unit, '(a, i0, a, f5.2, a, f6.3, 2(2f10.4))') "       particle ", p, " at", xp(p), &
+            ", vol", vol_old(p), deps(p, 1), deps_exact(p), vol(p), vol_exact(p)
       end do
 
       call check(error, all(abs(deps - in_component_1(deps_exact, 0.0_wp)) < tol), "wrong strain increment")
-      if (allocated(error)) return
-      call check(error, all(abs(eps - in_component_1(eps_exact, 0.0_wp)) < tol), "wrong total strain")
       if (allocated(error)) return
       call check(error, all(abs(vol - vol_exact) < tol), "wrong volume")
    end subroutine check_strain
@@ -130,11 +124,10 @@ contains
 
    subroutine test_strain_quadratic(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp) :: deps(1, 6), eps(1, 6), vol(1)
-      eps = 0.0_wp
+      real(wp) :: deps(1, 6), vol(1)
       vol = 2.0_wp
       call update_strain_1d([2.25_wp], 0.0_wp, 1.0_wp, 5, BASIS_QUADRATIC, [1.0_wp, 2.0_wp, 4.0_wp, 8.0_wp, 16.0_wp], &
-                         0.1_wp, deps, eps, vol)
+                         0.1_wp, deps, vol)
       write(error_unit, '(a, 2f10.4)') "       deps: got, expected", deps(1, 1), 0.35_wp
       write(error_unit, '(a, 2f10.4)') "       vol:  got, expected", vol(1), 2.7_wp
       call check(error, abs(deps(1, 1) - 0.35_wp) < tol .and. abs(vol(1) - 2.7_wp) < tol, "wrong strain or volume")

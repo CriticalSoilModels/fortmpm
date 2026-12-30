@@ -24,7 +24,7 @@ contains
    end subroutine particle_cell
 
    pure subroutine update_strain_plane_strain_bbar(xp, x_node_1, x_min, h, n_x, n_y, n_cells, basis, grid_vel, dt, &
-                                                   deps, eps, volp, domega)
+                                                   deps, volp, domega)
       !! Plane-strain update with cell-centre B-bar volumetric smoothing (1 pass over particles).
       !! Computes the deviatoric strain and spin at each particle, and replaces the volumetric strain
       !! with the divergence evaluated at the centre of the particle's background cell.
@@ -40,7 +40,6 @@ contains
       real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity
       real(wp), intent(in)    :: dt                    !! time step
       real(wp), intent(out)   :: deps(:,:)             !! smoothed particle strain increments (np, 6)
-      real(wp), intent(inout) :: eps(:,:)              !! particle total strains (np, 6)
       real(wp), intent(inout) :: volp(:)               !! particle volumes, per metre in z
       real(wp), intent(out)   :: domega(:)             !! angle each particle turns, radians, positive anticlockwise
 
@@ -75,16 +74,12 @@ contains
          deps(p_i, 4) = deps_12; deps(p_i, 5) = 0.0_wp;  deps(p_i, 6) = 0.0_wp
          domega(p_i)  = domega_p
 
-         eps(p_i, 1) = eps(p_i, 1) + deps_11
-         eps(p_i, 2) = eps(p_i, 2) + deps_22
-         eps(p_i, 4) = eps(p_i, 4) + deps_12
-
          volp(p_i) = volp(p_i) * (1.0_wp + deps_vol_bar)
       end do
    end subroutine update_strain_plane_strain_bbar
 
    pure subroutine update_strain_axisymmetric_bbar(xp, x_node_1, x_min, h, n_x, n_y, n_cells, basis, grid_vel, dt, &
-                                                   deps, eps, volp, domega)
+                                                   deps, volp, domega)
       !! Axisymmetric strain update with cell-centre B-bar volumetric smoothing (1 pass over particles).
       !! Computes the deviatoric strain and spin at each particle, and replaces the volumetric strain
       !! with the axisymmetric divergence (including hoop term) evaluated at the cell centre.
@@ -100,7 +95,6 @@ contains
       real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity (r, z)
       real(wp), intent(in)    :: dt                    !! time step
       real(wp), intent(out)   :: deps(:,:)             !! smoothed particle strain increments (np, 6)
-      real(wp), intent(inout) :: eps(:,:)              !! particle total strains (np, 6)
       real(wp), intent(inout) :: volp(:)               !! particle ring volumes
       real(wp), intent(out)   :: domega(:)             !! angle each particle turns in the r-z plane, radians
 
@@ -137,26 +131,20 @@ contains
          deps(p_i, 4) = deps_12; deps(p_i, 5) = 0.0_wp;  deps(p_i, 6) = 0.0_wp
          domega(p_i)  = domega_p
 
-         eps(p_i, 1) = eps(p_i, 1) + deps_11
-         eps(p_i, 2) = eps(p_i, 2) + deps_22
-         eps(p_i, 3) = eps(p_i, 3) + deps_33
-         eps(p_i, 4) = eps(p_i, 4) + deps_12
-
          volp(p_i) = volp(p_i) * (1.0_wp + deps_vol_bar)
       end do
    end subroutine update_strain_axisymmetric_bbar
 
-   pure subroutine apply_bbar_cell_average(xp, x_min, h, n_cells, geometry, deps, eps, volp)
+   pure subroutine apply_bbar_cell_average(xp, x_min, h, n_cells, geometry, deps, volp)
       !! Volume-weighted cell-averaged B-bar to relieve volumetric locking (always symmetric PSD).
       !! Replaces each particle's volumetric strain increment with the volume-weighted average
-      !! over its background cell, preserving the deviatoric part and updating eps and volp.
+      !! over its background cell, preserving the deviatoric part and updating volp.
       real(wp), intent(in)    :: xp(:,:)      !! particle positions at the start of the step (np, 2)
       real(wp), intent(in)    :: x_min(2)     !! bottom-left corner of the domain
       real(wp), intent(in)    :: h            !! cell size
       integer,  intent(in)    :: n_cells(2)   !! number of domain cells in x and y
       integer,  intent(in)    :: geometry     !! GEOM_PLANE_STRAIN or GEOM_AXISYMMETRIC
       real(wp), intent(inout) :: deps(:,:)    !! particle strain increments (np, 6)
-      real(wp), intent(inout) :: eps(:,:)     !! particle total strains (np, 6)
       real(wp), intent(inout) :: volp(:)      !! particle volumes (already updated by unsmoothed deps)
 
       ! Local variables
@@ -203,10 +191,6 @@ contains
          deps(p_i, 1) = deps(p_i, 1) + deps_vol_shift
          deps(p_i, 2) = deps(p_i, 2) + deps_vol_shift
          deps(p_i, 3) = deps(p_i, 3) + hoop_weight * deps_vol_shift
-
-         eps(p_i, 1)  = eps(p_i, 1) + deps_vol_shift
-         eps(p_i, 2)  = eps(p_i, 2) + deps_vol_shift
-         eps(p_i, 3)  = eps(p_i, 3) + hoop_weight * deps_vol_shift
 
          volp(p_i)    = vol_start * (1.0_wp + deps_vol_bar)
       end do

@@ -87,7 +87,6 @@ module mod_mpm_model_2d
       real(wp), allocatable :: vel(:,:)      !! velocities (np, 2)
       real(wp), allocatable :: c_affine(:,:) !! affine velocity matrices (np, 4), column-major: [c11, c21, c12, c22]
       real(wp), allocatable :: vol(:)        !! volumes (per metre in z for plane strain; full 2*pi ring for axisymmetric)
-      real(wp), allocatable :: eps(:,:)      !! total strains (np, 6), tension positive
       real(wp), allocatable :: deps(:,:)     !! strain increments of the last step (np, 6)
       real(wp), allocatable :: domega(:)     !! angles turned in the last step, radians, positive anticlockwise
       real(wp), allocatable :: sig(:,:)      !! stresses (np, 6), tension positive
@@ -300,7 +299,6 @@ contains
       allocate(particles%m(n), source = rho*vol)
       allocate(particles%vel(n, 2), source = 0.0_wp)
       allocate(particles%c_affine(n, 4), source = 0.0_wp)
-      allocate(particles%eps(n, 6), source = 0.0_wp)
       allocate(particles%deps(n, 6), source = 0.0_wp)
       allocate(particles%domega(n), source = 0.0_wp)
       allocate(particles%sig(n, 6), source = 0.0_wp)
@@ -379,7 +377,6 @@ contains
       allocate(particles%m(n), source = rho * particles%vol)
       allocate(particles%vel(n, 2), source = 0.0_wp)
       allocate(particles%c_affine(n, 4), source = 0.0_wp)
-      allocate(particles%eps(n, 6), source = 0.0_wp)
       allocate(particles%deps(n, 6), source = 0.0_wp)
       allocate(particles%domega(n), source = 0.0_wp)
       allocate(particles%sig(n, 6), source = 0.0_wp)
@@ -504,24 +501,24 @@ contains
          case (GEOM_PLANE_STRAIN)
             call update_strain_plane_strain_bbar(particles%x, grid%x_node_1, grid%x_min, grid%h, grid%n_x, grid%n_y, &
                                                  grid%node_max - grid%node_min, grid%basis, grid%vel_strain, dt, &
-                                                 particles%deps, particles%eps, particles%vol, particles%domega)
+                                                 particles%deps, particles%vol, particles%domega)
          case (GEOM_AXISYMMETRIC)
             call update_strain_axisymmetric_bbar(particles%x, grid%x_node_1, grid%x_min, grid%h, grid%n_x, grid%n_y, &
                                                  grid%node_max - grid%node_min, grid%basis, grid%vel_strain, dt, &
-                                                 particles%deps, particles%eps, particles%vol, particles%domega)
+                                                 particles%deps, particles%vol, particles%domega)
          end select
       case default
          select case (particles%geometry)
          case (GEOM_PLANE_STRAIN)
             call update_strain_plane_strain(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, &
-                                            grid%vel_strain, dt, particles%deps, particles%eps, particles%vol, particles%domega)
+                                            grid%vel_strain, dt, particles%deps, particles%vol, particles%domega)
          case (GEOM_AXISYMMETRIC)
             call update_strain_axisymmetric(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, &
-                                            grid%vel_strain, dt, particles%deps, particles%eps, particles%vol, particles%domega)
+                                            grid%vel_strain, dt, particles%deps, particles%vol, particles%domega)
          end select
          if (bbar_mode == BBAR_CELL_AVERAGE) then
             call apply_bbar_cell_average(particles%x, grid%x_min, grid%h, grid%node_max - grid%node_min, &
-                                   particles%geometry, particles%deps, particles%eps, particles%vol)
+                                   particles%geometry, particles%deps, particles%vol)
          end if
       end select
 

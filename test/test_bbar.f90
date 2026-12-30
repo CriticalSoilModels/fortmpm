@@ -38,7 +38,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: dt = 0.1_wp
       type(grid_2d_t) :: grid
-      real(wp) :: xp(2, 2), deps(2, 6), eps(2, 6), volp(2), domega(2)
+      real(wp) :: xp(2, 2), deps(2, 6), volp(2), domega(2)
       real(wp) :: exp_deps(2, 6), exp_vol(2)
 
       call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=1.0_wp, n_cells=[1, 1], basis=BASIS_LINEAR)
@@ -48,11 +48,10 @@ contains
 
       xp(1, :) = [0.25_wp, 0.25_wp]
       xp(2, :) = [0.25_wp, 0.75_wp]
-      eps  = 0.0_wp
       volp = [1.0_wp, 2.0_wp]
 
       call update_strain_plane_strain_bbar(xp, grid%x_node_1, grid%x_min, grid%h, grid%n_x, grid%n_y, [1, 1], &
-                                           grid%basis, grid%vel, dt, deps, eps, volp, domega)
+                                           grid%basis, grid%vel, dt, deps, volp, domega)
 
       exp_deps = 0.0_wp
       exp_deps(1, 1:4) = [0.0375_wp,  0.0125_wp, 0.0_wp, 0.025_wp]
@@ -62,8 +61,6 @@ contains
       write(error_unit, '(a, 4f10.5)') "       centre PS p1 deps(1:4) got: ", deps(1, 1:4)
       write(error_unit, '(a, 4f10.5)') "       centre PS p1 deps(1:4) exp: ", exp_deps(1, 1:4)
       call check(error, all(abs(deps - exp_deps) < tol), "wrong cell-centre B-bar deps in plane strain")
-      if (allocated(error)) return
-      call check(error, all(abs(eps - exp_deps) < tol), "wrong eps in cell-centre B-bar plane strain")
       if (allocated(error)) return
       call check(error, all(abs(volp - exp_vol) < tol), "wrong volp in cell-centre B-bar plane strain")
       if (allocated(error)) return
@@ -79,7 +76,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: dt = 0.1_wp
       type(grid_2d_t) :: grid
-      real(wp) :: xp(1, 2), deps(1, 6), eps(1, 6), volp(1), domega(1)
+      real(wp) :: xp(1, 2), deps(1, 6), volp(1), domega(1)
       real(wp) :: exp_deps(1, 6), shift
 
       call create_grid(grid, x_min=[1.0_wp, 0.0_wp], h=1.0_wp, n_cells=[1, 1], basis=BASIS_LINEAR)
@@ -89,11 +86,10 @@ contains
       grid%vel(1, 4) = 2.0_wp
 
       xp(1, :) = [1.25_wp, 0.25_wp]
-      eps  = 0.0_wp
       volp = [2.0_wp]
 
       call update_strain_axisymmetric_bbar(xp, grid%x_node_1, grid%x_min, grid%h, grid%n_x, grid%n_y, [1, 1], &
-                                           grid%basis, grid%vel, dt, deps, eps, volp, domega)
+                                           grid%basis, grid%vel, dt, deps, volp, domega)
 
       shift = (0.1_wp - 0.05_wp) / 3.0_wp
       exp_deps = 0.0_wp
@@ -115,8 +111,8 @@ contains
       !! Two particles in cell (1,1) with start volumes 1 and 3 and deps_v = 0.04 and 0.00.
       !! Volume-weighted average: (1*0.04 + 3*0.00) / (1 + 3) = 0.01.
       type(error_type), allocatable, intent(out) :: error
-      real(wp) :: xp(2, 2), deps(2, 6), eps(2, 6), volp(2)
-      real(wp) :: exp_deps(2, 6), exp_eps(2, 6), exp_vol(2)
+      real(wp) :: xp(2, 2), deps(2, 6), volp(2)
+      real(wp) :: exp_deps(2, 6), exp_vol(2)
 
       xp(1, :) = [0.25_wp, 0.5_wp]
       xp(2, :) = [0.75_wp, 0.5_wp]
@@ -124,22 +120,18 @@ contains
       deps = 0.0_wp
       deps(1, :) = [0.03_wp,  0.01_wp, 0.0_wp, 0.02_wp, 0.0_wp, 0.0_wp]
       deps(2, :) = [0.01_wp, -0.01_wp, 0.0_wp, 0.05_wp, 0.0_wp, 0.0_wp]
-      eps  = 0.5_wp + deps
       volp = [1.0_wp*1.04_wp, 3.0_wp*1.00_wp]
 
-      call apply_bbar_cell_average(xp, [0.0_wp, 0.0_wp], 1.0_wp, [1, 1], GEOM_PLANE_STRAIN, deps, eps, volp)
+      call apply_bbar_cell_average(xp, [0.0_wp, 0.0_wp], 1.0_wp, [1, 1], GEOM_PLANE_STRAIN, deps, volp)
 
       exp_deps = 0.0_wp
       exp_deps(1, :) = [0.015_wp, -0.005_wp, 0.0_wp, 0.02_wp, 0.0_wp, 0.0_wp]
       exp_deps(2, :) = [0.015_wp, -0.005_wp, 0.0_wp, 0.05_wp, 0.0_wp, 0.0_wp]
-      exp_eps  = 0.5_wp + exp_deps
       exp_vol  = [1.0_wp*1.01_wp, 3.0_wp*1.01_wp]
 
       call check(error, all(abs(deps - exp_deps) < tol), "wrong smoothed deps in plane strain")
       if (allocated(error)) return
       call check(error, all(abs(deps(:, 3)) < tol), "plane strain must keep deps(:, 3) == 0")
-      if (allocated(error)) return
-      call check(error, all(abs(eps - exp_eps) < tol), "eps not updated consistently with smoothed deps")
       if (allocated(error)) return
       call check(error, all(abs(volp - exp_vol) < tol), "volp not updated consistently with smoothed deps")
    end subroutine test_avg_plane_strain_hand
@@ -147,7 +139,7 @@ contains
    subroutine test_avg_axisymmetric_hand(error)
       !! Two particles in cell (1,1) with start volumes 2 and 2 and deps_v = 0.06 and 0.00 -> average 0.03.
       type(error_type), allocatable, intent(out) :: error
-      real(wp) :: xp(2, 2), deps(2, 6), eps(2, 6), volp(2)
+      real(wp) :: xp(2, 2), deps(2, 6), volp(2)
       real(wp) :: exp_deps(2, 6), exp_vol(2)
 
       xp(1, :) = [0.25_wp, 0.5_wp]
@@ -156,10 +148,9 @@ contains
       deps = 0.0_wp
       deps(1, :) = [0.03_wp,  0.02_wp,  0.01_wp, 0.04_wp, 0.0_wp, 0.0_wp]
       deps(2, :) = [0.01_wp, -0.02_wp,  0.01_wp, 0.07_wp, 0.0_wp, 0.0_wp]
-      eps  = deps
       volp = [2.0_wp*1.06_wp, 2.0_wp*1.00_wp]
 
-      call apply_bbar_cell_average(xp, [0.0_wp, 0.0_wp], 1.0_wp, [1, 1], GEOM_AXISYMMETRIC, deps, eps, volp)
+      call apply_bbar_cell_average(xp, [0.0_wp, 0.0_wp], 1.0_wp, [1, 1], GEOM_AXISYMMETRIC, deps, volp)
 
       exp_deps = 0.0_wp
       exp_deps(1, :) = [0.02_wp,  0.01_wp,  0.00_wp, 0.04_wp, 0.0_wp, 0.0_wp]
@@ -168,14 +159,12 @@ contains
 
       call check(error, all(abs(deps - exp_deps) < tol), "wrong smoothed deps in axisymmetry")
       if (allocated(error)) return
-      call check(error, all(abs(eps - exp_deps) < tol), "eps not updated consistently in axisymmetry")
-      if (allocated(error)) return
       call check(error, all(abs(volp - exp_vol) < tol), "volp not updated consistently in axisymmetry")
    end subroutine test_avg_axisymmetric_hand
 
    subroutine test_avg_pure_deviatoric(error)
       type(error_type), allocatable, intent(out) :: error
-      real(wp) :: xp(4, 2), deps(4, 6), deps_orig(4, 6), eps(4, 6), volp(4)
+      real(wp) :: xp(4, 2), deps(4, 6), deps_orig(4, 6), volp(4)
 
       xp(1, :) = [0.25_wp, 0.25_wp]
       xp(2, :) = [0.75_wp, 0.75_wp]
@@ -188,10 +177,9 @@ contains
       deps(3, 1:4) = [ 0.02_wp,  0.00_wp, 0.0_wp, 0.00_wp]
       deps(4, 1:4) = [-0.02_wp,  0.00_wp, 0.0_wp, 0.00_wp]
       deps_orig = deps
-      eps  = deps
       volp = [1.0_wp, 1.0_wp, 1.02_wp, 0.98_wp]
 
-      call apply_bbar_cell_average(xp, [0.0_wp, 0.0_wp], 1.0_wp, [2, 1], GEOM_PLANE_STRAIN, deps, eps, volp)
+      call apply_bbar_cell_average(xp, [0.0_wp, 0.0_wp], 1.0_wp, [2, 1], GEOM_PLANE_STRAIN, deps, volp)
 
       call check(error, all(abs(deps(1:2, :) - deps_orig(1:2, :)) < tol), "pure deviatoric cell must not change")
       if (allocated(error)) return
@@ -202,7 +190,7 @@ contains
    subroutine test_avg_volume_conservation(error)
       type(error_type), allocatable, intent(out) :: error
       integer, parameter :: np = 60
-      real(wp) :: xp(np, 2), deps(np, 6), eps(np, 6), volp(np), vol_before
+      real(wp) :: xp(np, 2), deps(np, 6), volp(np), vol_before
       real(wp) :: dv_before(np), dv_after(np)
 
       call random_number(xp)
@@ -215,9 +203,8 @@ contains
       volp = 0.5_wp + volp
       dv_before  = deps(:, 1) + deps(:, 2)
       vol_before = sum(volp)
-      eps = deps
 
-      call apply_bbar_cell_average(xp, [-1.0_wp, 0.5_wp], 0.5_wp, [6, 4], GEOM_PLANE_STRAIN, deps, eps, volp)
+      call apply_bbar_cell_average(xp, [-1.0_wp, 0.5_wp], 0.5_wp, [6, 4], GEOM_PLANE_STRAIN, deps, volp)
 
       dv_after = deps(:, 1) + deps(:, 2)
       call check(error, maxval(abs(dv_after - dv_before)) > 1.0e-4_wp, "smoothing must actually change non-uniform dv")

@@ -1,4 +1,4 @@
-! Strain increments, total strain, particle volume update, and in-plane spin from the grid velocity.
+! Strain increments, particle volume update, and in-plane spin from the grid velocity.
 !
 ! The per-particle helpers (particle_strain_plane_strain, particle_strain_axisymmetric) are shared
 ! with mod_mpm_bbar so that the velocity-gradient and spin formulas live in one place.
@@ -13,10 +13,10 @@ module mod_mpm_strain
 
 contains
 
-   pure subroutine update_strain_1d(xp, x_node_1, h, nn, basis, grid_vel, dt, deps, eps, volp)
+   pure subroutine update_strain_1d(xp, x_node_1, h, nn, basis, grid_vel, dt, deps, volp)
       !! Strain increment from the grid velocity, deps = dt sum_i dN_i/dx v_i.
       !! In 1D only component 1 is not zero: nothing strains sideways.
-      !! Also adds it to the total strain, and updates the volume, vol = vol (1 + deps_11).
+      !! Also updates the volume, vol = vol (1 + deps_11).
       !! Call before move_particles: the gradients must be at the start-of-step positions.
       real(wp), intent(in)    :: xp(:)        !! particle positions at the start of the step
       real(wp), intent(in)    :: x_node_1     !! position of node 1
@@ -26,7 +26,6 @@ contains
       real(wp), intent(in)    :: grid_vel(nn) !! nodal velocity
       real(wp), intent(in)    :: dt           !! time step
       real(wp), intent(out)   :: deps(:,:)    !! particle strain increments (np, 6), tension positive
-      real(wp), intent(inout) :: eps(:,:)     !! particle total strains (np, 6)
       real(wp), intent(inout) :: volp(:)      !! particle volumes
 
       ! Local variables
@@ -43,8 +42,6 @@ contains
          deps(p_i, 1) = deps_11
          deps(p_i, 2) = 0.0_wp; deps(p_i, 3) = 0.0_wp
          deps(p_i, 4) = 0.0_wp; deps(p_i, 5) = 0.0_wp; deps(p_i, 6) = 0.0_wp
-
-         eps(p_i, 1) = eps(p_i, 1) + deps_11
 
          volp(p_i) = volp(p_i) * (1.0_wp + deps_11)
       end do
@@ -111,14 +108,13 @@ contains
 
    ! ---- 2D particle loops ----------------------------------------------------------------------
 
-   pure subroutine update_strain_plane_strain(xp, x_node_1, h, n_x, n_y, basis, grid_vel, dt, deps, eps, volp, domega)
+   pure subroutine update_strain_plane_strain(xp, x_node_1, h, n_x, n_y, basis, grid_vel, dt, deps, volp, domega)
       !! Strain increment from the grid velocity, in plane strain:
       !!    deps_11 = dt sum_i dN_i/dx v_x,   deps_22 = dt sum_i dN_i/dy v_y,   deps_12 = dt sum_i (dN_i/dy v_x + dN_i/dx v_y)
       !! The shear is the engineering one, twice the tensor's. The soil models expect that, and then the sum of
       !! sig*deps over the six components is the work. Components 33, 13 and 23 are zero.
-      !! Also adds it to the total strain, and updates the volume, vol = vol (1 + deps_11 + deps_22).
+      !! Also updates the volume, vol = vol (1 + deps_11 + deps_22).
       !! The angle the particle turns uses the same gradients as the shear, with a minus: domega = dt (dv_y/dx - dv_x/dy)/2.
-      !! The total strain is a plain sum that is not turned, so it means little after large rotations.
       !! Call before move_particles: the gradients must be at the start-of-step positions.
       real(wp), intent(in)    :: xp(:,:)               !! particle positions (np, 2)
       real(wp), intent(in)    :: x_node_1(2)           !! position of node 1
@@ -129,7 +125,6 @@ contains
       real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity
       real(wp), intent(in)    :: dt                    !! time step
       real(wp), intent(out)   :: deps(:,:)             !! particle strain increments (np, 6) in order 11, 22, 33, 12, 13, 23
-      real(wp), intent(inout) :: eps(:,:)              !! particle total strains (np, 6)
       real(wp), intent(inout) :: volp(:)               !! particle volumes, per metre in z
       real(wp), intent(out)   :: domega(:)             !! angle each particle turns, radians, positive anticlockwise
 
@@ -145,16 +140,12 @@ contains
          deps(p_i, 4) = deps_12; deps(p_i, 5) = 0.0_wp;  deps(p_i, 6) = 0.0_wp
          domega(p_i)  = domega_p
 
-         eps(p_i, 1) = eps(p_i, 1) + deps_11
-         eps(p_i, 2) = eps(p_i, 2) + deps_22
-         eps(p_i, 4) = eps(p_i, 4) + deps_12
-
          volp(p_i) = volp(p_i) * (1.0_wp + deps_11 + deps_22)
       end do
    end subroutine update_strain_plane_strain
 
-   pure subroutine update_strain_axisymmetric(xp, x_node_1, h, n_x, n_y, basis, grid_vel, dt, deps, eps, volp, domega)
-      !! Strain increment, total strain, ring volume update, and in-plane spin from the grid velocity in axisymmetry.
+   pure subroutine update_strain_axisymmetric(xp, x_node_1, h, n_x, n_y, basis, grid_vel, dt, deps, volp, domega)
+      !! Strain increment, ring volume update, and in-plane spin from the grid velocity in axisymmetry.
       !! Call before move_particles: the gradients and r_p are at the start-of-step positions.
       real(wp), intent(in)    :: xp(:,:)               !! particle positions (np, 2): col 1 = r > 0, col 2 = z
       real(wp), intent(in)    :: x_node_1(2)           !! position of node 1
@@ -165,7 +156,6 @@ contains
       real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity (r, z)
       real(wp), intent(in)    :: dt                    !! time step
       real(wp), intent(out)   :: deps(:,:)             !! particle strain increments (np, 6) in order rr, zz, tt, rz, rtheta, ztheta
-      real(wp), intent(inout) :: eps(:,:)              !! particle total strains (np, 6)
       real(wp), intent(inout) :: volp(:)               !! particle ring volumes
       real(wp), intent(out)   :: domega(:)             !! angle each particle turns in the r-z plane, radians
 
@@ -180,11 +170,6 @@ contains
          deps(p_i, 1) = deps_11; deps(p_i, 2) = deps_22; deps(p_i, 3) = deps_33
          deps(p_i, 4) = deps_12; deps(p_i, 5) = 0.0_wp;  deps(p_i, 6) = 0.0_wp
          domega(p_i)  = domega_p
-
-         eps(p_i, 1) = eps(p_i, 1) + deps_11
-         eps(p_i, 2) = eps(p_i, 2) + deps_22
-         eps(p_i, 3) = eps(p_i, 3) + deps_33
-         eps(p_i, 4) = eps(p_i, 4) + deps_12
 
          volp(p_i) = volp(p_i) * (1.0_wp + deps_11 + deps_22 + deps_33)
       end do

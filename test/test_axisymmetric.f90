@@ -68,11 +68,11 @@ contains
       real(wp), parameter :: alpha = 0.3_wp, beta = -0.15_wp, dt = 0.1_wp
       real(wp), parameter :: expected(6) = dt*[alpha, beta, alpha, 0.0_wp, 0.0_wp, 0.0_wp]
       type(grid_2d_t) :: grid
-      real(wp), allocatable :: xp(:,:), deps(:,:), eps(:,:), volp(:), domega(:)
+      real(wp), allocatable :: xp(:,:), deps(:,:), volp(:), domega(:)
       integer :: b, n_p
 
       n_p = 40
-      allocate(xp(n_p, 2), deps(n_p, 6), eps(n_p, 6), volp(n_p), domega(n_p))
+      allocate(xp(n_p, 2), deps(n_p, 6), volp(n_p), domega(n_p))
 
       do b = 1, size(bases)
          call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=0.5_wp, n_cells=[6, 4], basis=bases(b))
@@ -80,16 +80,13 @@ contains
          call sample_points(xp, [0.05_wp, 0.05_wp], [2.95_wp, 1.95_wp])
 
          deps = 99.0_wp
-         eps  = 1.0_wp
          volp = 2.0_wp
          call update_strain_axisymmetric(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, &
-                                         deps, eps, volp, domega)
+                                         deps, volp, domega)
 
          write(error_unit, '(a, i0, a, 6f8.4)') "       basis ", bases(b), ", deps got      ", deps(1, :)
          write(error_unit, '(a, 6f8.4)')        "                deps expected ", expected
          call check(error, all(abs(deps - spread(expected, 1, n_p)) < tol), "wrong strain increment")
-         if (allocated(error)) return
-         call check(error, all(abs(eps - (1.0_wp + deps)) < tol), "deps was not added to eps")
          if (allocated(error)) return
          call check(error, all(abs(domega) < tol), "pure expansion must give zero spin")
          if (allocated(error)) return
@@ -105,7 +102,7 @@ contains
       real(wp), parameter :: a = 0.2_wp, b_c = 0.5_wp, c_c = -0.3_wp, d = 0.1_wp, dt = 0.05_wp
       real(wp), parameter :: grad(2, 2) = reshape([a, c_c, b_c, d], [2, 2])
       type(grid_2d_t) :: grid
-      real(wp) :: xp(25, 2), deps(25, 6), eps(25, 6), volp(25), domega(25)
+      real(wp) :: xp(25, 2), deps(25, 6), volp(25), domega(25)
       real(wp) :: exp_deps(25, 6), exp_vol(25), v_r
       integer  :: b, p_i
 
@@ -123,10 +120,9 @@ contains
       do b = 1, size(bases)
          call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=0.5_wp, n_cells=[6, 4], basis=bases(b))
          call fill_linear_vel(grid, v0, grad)
-         eps  = 0.0_wp
          volp = 3.0_wp
          call update_strain_axisymmetric(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, &
-                                         deps, eps, volp, domega)
+                                         deps, volp, domega)
 
          write(error_unit, '(a, i0, a, 3es9.2)') "       basis ", bases(b), ", max errors deps, domega, vol: ", &
             maxval(abs(deps - exp_deps)), maxval(abs(domega - 0.5_wp*dt*(c_c - b_c))), maxval(abs(volp - exp_vol))
@@ -198,7 +194,7 @@ contains
       real(wp), parameter :: dt = 0.07_wp
       integer,  parameter :: n_p = 80
       type(grid_2d_t) :: grid
-      real(wp) :: xp(n_p, 2), volp(n_p), sig(n_p, 6), deps(n_p, 6), eps(n_p, 6), domega(n_p)
+      real(wp) :: xp(n_p, 2), volp(n_p), sig(n_p, 6), deps(n_p, 6), domega(n_p)
       real(wp) :: work_raw, work_folded, work_particles
       logical, allocatable :: is_ghost(:)
       integer :: b, j, wall_n
@@ -225,9 +221,8 @@ contains
          call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%normal, grid%is_fixed, grid%acc, grid%vel)
 
          call internal_force_axisymmetric(xp, volp, sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
-         eps = 0.0_wp
          call update_strain_axisymmetric(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, &
-                                         deps, eps, volp, domega)
+                                         deps, volp, domega)
          ! Undo volume change since virtual work uses the start-of-step volume
          volp = volp / (1.0_wp + deps(:, 1) + deps(:, 2) + deps(:, 3))
 

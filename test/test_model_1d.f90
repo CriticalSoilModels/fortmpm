@@ -125,7 +125,7 @@ contains
       if (allocated(error)) return
       call check(error, all(abs(particles%vel - 2.0_wp) < tol), "velocity must not change")
       if (allocated(error)) return
-      call check(error, all(abs(particles%eps) < tol), "rigid motion must give no strain")
+      call check(error, all(abs(particles%deps) < tol), "rigid motion must give no strain")
    end subroutine check_step_rigid
 
    subroutine test_step_fall_usl(error)
@@ -163,7 +163,7 @@ contains
       if (allocated(error)) return
       call check(error, all(abs(particles%x - particles%x_start + g*dt**2*n*(n + 1)/2) < tol), "wrong displacement")
       if (allocated(error)) return
-      call check(error, all(abs(particles%eps) < tol), "free fall must give no strain")
+      call check(error, all(abs(particles%deps) < tol), "free fall must give no strain")
    end subroutine check_step_fall
 
    subroutine test_wall_still(error)

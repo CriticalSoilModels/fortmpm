@@ -81,22 +81,19 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: expected(6) = dt*[0.2_wp, -0.1_wp, 0.0_wp, 1.1_wp, 0.0_wp, 0.0_wp]
       type(grid_2d_t) :: grid
-      real(wp) :: xp(np, 2), deps(np, 6), eps(np, 6), volp(np), domega(np)
+      real(wp) :: xp(np, 2), deps(np, 6), volp(np), domega(np)
       integer  :: b
 
       do b = 1, size(bases)
          call random_case(bases(b), grid, xp)
          grid%vel = linear_field(grid, v0, grad)
          deps = 99.0_wp   ! leftovers from a previous step
-         eps  = 1.0_wp    ! the increment must be added to this
          volp = 2.0_wp
-         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
+         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, volp, domega)
 
          write(error_unit, '(a, i0, a, 6f8.4)') "       basis ", bases(b), ", deps got      ", deps(1, :)
          write(error_unit, '(a, 6f8.4)')        "                deps expected ", expected
          call check(error, all(abs(deps - spread(expected, 1, np)) < tol), "wrong strain increment")
-         if (allocated(error)) return
-         call check(error, all(abs(eps - 1.0_wp - deps) < tol), "the increment was not added to the total strain")
          if (allocated(error)) return
          call check(error, all(abs(volp - 2.02_wp) < tol), "wrong volume")
          if (allocated(error)) return
@@ -108,15 +105,14 @@ contains
       type(error_type), allocatable, intent(out) :: error
       real(wp), parameter :: turn(2, 2) = reshape([0.0_wp, 0.6_wp, -0.6_wp, 0.0_wp], [2, 2])
       type(grid_2d_t) :: grid
-      real(wp) :: xp(np, 2), deps(np, 6), eps(np, 6), volp(np), domega(np)
+      real(wp) :: xp(np, 2), deps(np, 6), volp(np), domega(np)
       integer  :: b
 
       do b = 1, size(bases)
          call random_case(bases(b), grid, xp)
          grid%vel = linear_field(grid, v0, turn)
-         eps  = 0.0_wp
          volp = 1.0_wp
-         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
+         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, volp, domega)
          write(error_unit, '(a, i0, a, es9.2)') "       basis ", bases(b), ", largest strain ", maxval(abs(deps))
          call check(error, all(abs(deps) < tol), "a rotation must give no strain")
          if (allocated(error)) return
@@ -124,7 +120,7 @@ contains
          if (allocated(error)) return
          ! And with strain as well: dvx/dy = 0.4 and dvy/dx = 0.7
          grid%vel = linear_field(grid, v0, grad)
-         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
+         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, volp, domega)
          call check(error, all(abs(domega - 0.5_wp*(0.7_wp - 0.4_wp)*dt) < tol), "wrong angle when the particle also strains")
          if (allocated(error)) return
       end do
@@ -156,7 +152,7 @@ contains
          dw    = angle/n
          do step = 1, n
             call update_strain_plane_strain(block%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dw, block%deps, &
-                               block%eps, block%vol, block%domega)
+                               block%vol, block%domega)
             call rotate_stress(block%domega, block%sig)
             call move_particles(grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dw, block%x)
             if (step == n/2) half = block%sig(1, :)
@@ -243,7 +239,7 @@ contains
       !! dt sum_i f_i.v_i = -sum_p V_p sig_p.deps_p. Only true if the shear strain is the engineering one.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(np, 2), deps(np, 6), eps(np, 6), volp(np), domega(np), vol_old(np), sig(np, 6), work_grid, work_p
+      real(wp) :: xp(np, 2), deps(np, 6), volp(np), domega(np), vol_old(np), sig(np, 6), work_grid, work_p
       integer  :: b, p_i
 
       do b = 1, size(bases)
@@ -254,9 +250,8 @@ contains
          grid%vel = 2*grid%vel - 1
          sig      = 2*sig - 1
          vol_old  = volp
-         eps      = 0.0_wp
          call internal_force_plane_strain(xp, volp, sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
-         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
+         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, volp, domega)
 
          work_grid = dt*sum(grid%f*grid%vel)
          work_p    = 0.0_wp
@@ -274,7 +269,7 @@ contains
       !! Every row of nodes with the same random velocities in x and none in y: each particle must get the 1D strain.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t) :: grid
-      real(wp) :: xp(np, 2), deps(np, 6), eps(np, 6), volp(np), domega(np), deps_1d(np, 6), eps_1d(np, 6), vol_1d(np)
+      real(wp) :: xp(np, 2), deps(np, 6), volp(np), domega(np), deps_1d(np, 6), vol_1d(np)
       real(wp), allocatable :: v_row(:)
       integer  :: b, j
 
@@ -287,12 +282,10 @@ contains
          do j = 1, grid%n_y
             grid%vel(1, (j - 1)*grid%n_x + 1:j*grid%n_x) = v_row
          end do
-         eps     = 0.0_wp
-         eps_1d  = 0.0_wp
          volp    = 1.0_wp
          vol_1d  = 1.0_wp
-         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
-         call update_strain_1d(xp(:, 1), grid%x_node_1(1), grid%h, grid%n_x, grid%basis, v_row, dt, deps_1d, eps_1d, vol_1d)
+         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, volp, domega)
+         call update_strain_1d(xp(:, 1), grid%x_node_1(1), grid%h, grid%n_x, grid%basis, v_row, dt, deps_1d, vol_1d)
          call check(error, all(abs(deps - deps_1d) < tol) .and. all(abs(volp - vol_1d) < tol), "not the same as in 1D")
          if (allocated(error)) return
       end do
