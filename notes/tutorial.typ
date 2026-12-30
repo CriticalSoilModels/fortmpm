@@ -1669,6 +1669,22 @@ Added five incompressible / nearly-incompressible benchmarks in `fortMPM-analysi
 - #insight On `lame_incompressible`, Quadratic `BBAR_CELL_CENTRE` blew up to 600% stress error while Quadratic `BBAR_CELL_AVERAGE` achieved 1.07--1.44% across displacement and all stress components.
 - #decided (2026-12-29, user) Renamed the volumetric locking API to consistent `BBAR_*` / `bbar` nomenclature (`BBAR_NONE`, `BBAR_CELL_CENTRE`, `BBAR_CELL_AVERAGE`, `apply_bbar_cell_average`, and `map_to_particles(..., bbar=...)`). Keep `BBAR_CELL_CENTRE` in the code for now (e.g. for comparison when testing 3D), but plan to remove it later since `BBAR_CELL_AVERAGE` is strictly superior in stability and generality and `BBAR_CELL_CENTRE` is expected to suffer the same non-symmetry instability in 3D.
 
+=== S11.9 Affine Particle-In-Cell (APIC) and unified transfer dispatch (2026-12-30)
+
+Added 1D and 2D APIC (`TRANSFER_PIC_FLIP`, `TRANSFER_APIC`) in `src/mpm_apic.f90` for `BASIS_QUADRATIC` and `BASIS_CUBIC` (rejecting `BASIS_LINEAR` via `MPM_BAD_INPUT` because the inertia matrix $D_p$ becomes singular on linear hat functions):
+
+- *Transfer equations on uniform B-spline grids:* $D_p = (h^2 \/ 4) I$ for quadratic and $D_p = (h^2 \/ 3) I$ for cubic.
+  - P2G: $p_i = sum_p N_i(x_p) m_p (v_p + C_p (x_i - x_p))$.
+  - G2P: $v_p = sum_i N_i(x_p) v_i$, $B_p = sum_i N_i(x_p) v_i (x_i - x_p)^T$, $C_p = D_p^(-1) B_p$.
+- *Storage & layout:* `particles_1d_t%c_affine(np)` and `particles_2d_t%c_affine(np, 4)` in Fortran's native *column-major* order `[c11, c21, c12, c22]` (`col 1 = dvx/dx`, `col 2 = dvy/dx`, `col 3 = dvx/dy`, `col 4 = dvy/dy`), matching `(np, ncomp)` GPU-coalesced layout and `reshape(..., [2, 2])`.
+- *Zero-overhead dispatch layer:* `grid%transfer` (default `TRANSFER_PIC_FLIP`, set via `create_grid(..., transfer=TRANSFER_APIC)`) is checked once per step inside private helpers `p2g_transfer(grid, particles)` and `g2p_velocity(grid, particles, dt, flip_fraction)` in `mpm_model_1d.f90` and `mpm_model_2d.f90`. Hot kernels keep minimal plain-array signatures with zero `optional` arguments.
+- *Single-pass fused PIC/FLIP:* `update_particle_velocity` fast-paths `flip_fraction = 0` (`pic_velocity`) and `1` (`flip_velocity`), and fuses intermediate blends into one `do concurrent` loop (one shape-function evaluation per particle, zero heap allocations).
+- *Verification (`test/test_apic.f90`, 7 tests; 21/21 suites pass on `ifx` release/debug and `gfortran` debug):*
+  - Exact 1D & 2D linear momentum conservation and exact affine field reproduction (distinct `a11, a21, a12, a22` verifying column-major order).
+  - Exact angular momentum round-trip on a spinning patch (`Lz_0 = Lz_1 = 6.210938` quadratic, `6.617188` cubic vs. `4.992188` pure PIC).
+  - 80-step free-spinning elastic disk: APIC retains *100.00%* of initial angular momentum ($K_"apic" = 24.90$ vs. $K_"pic" = 4.70 times 10^(-6)$).
+- *Branches:* Goal-only stubs + failing unit tests are preserved on `apic-stubs` (`5702b04`) for hand-derivation; full kernels live on `main`.
+
 
 
 
