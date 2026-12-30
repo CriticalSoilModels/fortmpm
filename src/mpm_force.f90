@@ -5,13 +5,9 @@ module mod_mpm_force
    use mod_mpm_shape, only: shape_functions, shape_functions_2d
    implicit none
    private
-   public :: internal_force, external_force
+   public :: internal_force_1d, internal_force_plane_strain, internal_force_axisymmetric, external_force
 
    ! Generic: xp(:) picks the 1D version, xp(:,:) the 2D one
-
-   interface internal_force
-      module procedure internal_force_1d, internal_force_plane_strain
-   end interface internal_force
 
    interface external_force
       module procedure external_force_1d, external_force_2d
@@ -105,6 +101,41 @@ contains
          end do
       end do
    end subroutine internal_force_plane_strain
+
+   pure subroutine internal_force_axisymmetric(xp, volp, sig, x_node_1, h, n_x, n_y, basis, grid_f_int)
+      !! Force on the nodes from the stress in the particles, in axisymmetry (r, z, theta).
+      !! Direction 1 is radius r > 0, direction 2 is axial z, direction 3 is hoop theta.
+      !! Assumes every particle is inside the domain with xp(1, p_i) > 0.
+      real(wp), intent(in)  :: xp(:,:)         !! particle positions (2, np): row 1 = r, row 2 = z
+      real(wp), intent(in)  :: volp(:)         !! current particle ring volumes
+      real(wp), intent(in)  :: sig(:,:)        !! particle stresses (6, np) in order rr, zz, tt, rz, rtheta, ztheta
+      real(wp), intent(in)  :: x_node_1(2)     !! position of node 1
+      real(wp), intent(in)  :: h               !! node spacing
+      integer,  intent(in)  :: n_x             !! nodes in a row (r), ghosts included
+      integer,  intent(in)  :: n_y             !! nodes in a column (z), ghosts included
+      integer,  intent(in)  :: basis           !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      real(wp), intent(out) :: grid_f_int(2, n_x*n_y)  !! nodal internal force (r, z)
+
+      ! Local variables
+      integer  :: p_i, a, n_node
+      integer  :: node(MAX_SHP**2)   ! numbers of the nodes the particle feels
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
+
+      grid_f_int = 0.0_wp
+
+      do concurrent (p_i = 1:size(volp)) local(a, n_node, node, shp, dshp) reduce(+: grid_f_int)
+         call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+
+         do a = 1, n_node
+            grid_f_int(1, node(a)) = grid_f_int(1, node(a)) &
+                                     - volp(p_i) * (dshp(1, a) * sig(1, p_i) + dshp(2, a) * sig(4, p_i) &
+                                                    + shp(a)/xp(1,p_i) * sig(3, p_i))
+            grid_f_int(2, node(a)) = grid_f_int(2, node(a)) &
+                                     - volp(p_i) * (dshp(1, a) * sig(4, p_i) + dshp(2, a) * sig(2, p_i))
+         end do
+      end do
+
+   end subroutine internal_force_axisymmetric
 
    pure subroutine external_force_2d(xp, fp, x_node_1, h, n_x, n_y, basis, grid_f_ext)
       !! Force on the nodes from the external forces on the particles: f_i = sum_p N_i(x_p) f_p.

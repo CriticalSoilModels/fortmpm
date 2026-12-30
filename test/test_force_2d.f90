@@ -2,7 +2,7 @@
 module test_force_2d
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_2d_t, create_grid, internal_force, external_force
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_2d_t, create_grid, internal_force_plane_strain, external_force
    implicit none
    private
    public :: collect_force_2d
@@ -37,7 +37,7 @@ contains
       sig(:, 1) = [10.0_wp, -20.0_wp, 99.0_wp, 4.0_wp, 99.0_wp, 99.0_wp]
       call create_grid(grid, x_min=[0.0_wp, 0.0_wp], h=1.0_wp, n_cells=[1, 1], basis=BASIS_LINEAR)
       grid%f = 99.0_wp   ! leftovers from a previous step, which must be cleared
-      call internal_force(xp, [1.0_wp], sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
+      call internal_force_plane_strain(xp, [1.0_wp], sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
 
       write(error_unit, '(a, 4f9.4, a, 4f9.4)') "       f_x: got ", grid%f(1, :), "  expected ", fx_exact
       write(error_unit, '(a, 4f9.4, a, 4f9.4)') "       f_y: got ", grid%f(2, :), "  expected ", fy_exact
@@ -59,7 +59,7 @@ contains
          call random_number(volp)
          call random_number(sig)
          sig = 2*sig - 1   ! tension and compression
-         call internal_force(xp, volp, sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
+         call internal_force_plane_strain(xp, volp, sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
 
          call sums(grid, total, moment)
          expected(1, 1) = -sum(volp*sig(1, :))

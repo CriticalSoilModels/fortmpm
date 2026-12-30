@@ -5,18 +5,19 @@
 ! create_particles, update_strain and internal_force. Not _ps, which could also mean plane stress.
 module mod_mpm_model_2d
    use mod_mpm_kinds, only: wp
-   use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC
+   use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC, PI
    use mod_mpm_status, only: mpm_status_t, MPM_OUTSIDE_GRID, input_error, particle_error, report
    use mod_mpm_shape, only: ghost_layers, is_inside
    use mod_mpm_transfer, only: particles_to_grid
-   use mod_mpm_force, only: internal_force, external_force
+   use mod_mpm_force, only: internal_force_plane_strain, internal_force_axisymmetric, external_force
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
-   use mod_mpm_g2p, only: update_particle_velocity, update_strain, move_particles
+   use mod_mpm_g2p, only: update_particle_velocity, update_strain_plane_strain, update_strain_axisymmetric, move_particles
    use mod_mpm_stress, only: rotate_stress
    implicit none
    private
    public :: grid_2d_t, particles_2d_t
-   public :: create_grid, set_wall, create_particles, disk_points, step_motion
+   public :: create_grid, set_wall, create_particles, create_particles_axisymmetric, create_particles_axisymmetric_at_points, &
+             disk_points, step_motion
 
    interface create_grid
       module procedure create_grid_2d
@@ -60,13 +61,14 @@ module mod_mpm_model_2d
 
    type :: particles_2d_t
       !! Stress and strain have six components, first index, in the order 11, 22, 33, 12, 13, 23, with the engineering
-      !! shear strain. x is direction 1 and y is direction 2.
+      !! shear strain. Plane strain: x = 1, y = 2, z = 3. Axisymmetric: r = 1, z = 2, theta = 3.
       integer :: np                          !! number of particles
+      integer :: geometry = GEOM_PLANE_STRAIN !! GEOM_PLANE_STRAIN or GEOM_AXISYMMETRIC
       real(wp), allocatable :: x(:,:)        !! positions (2, np)
       real(wp), allocatable :: x_start(:,:)  !! positions at the start of the run (2, np)
-      real(wp), allocatable :: m(:)          !! masses, per metre in z
+      real(wp), allocatable :: m(:)          !! masses (per metre in z for plane strain; full 2*pi ring for axisymmetric)
       real(wp), allocatable :: vel(:,:)      !! velocities (2, np)
-      real(wp), allocatable :: vol(:)        !! volumes, per metre in z
+      real(wp), allocatable :: vol(:)        !! volumes (per metre in z for plane strain; full 2*pi ring for axisymmetric)
       real(wp), allocatable :: eps(:,:)      !! total strains (6, np), tension positive
       real(wp), allocatable :: deps(:,:)     !! strain increments of the last step (6, np)
       real(wp), allocatable :: domega(:)     !! angles turned in the last step, radians, positive anticlockwise
@@ -259,7 +261,8 @@ contains
       call report(problem, status)
       if (problem%failed()) return
 
-      particles%np = n
+      particles%np       = n
+      particles%geometry = GEOM_PLANE_STRAIN
       allocate(particles%x(2, n), source = x)
       allocate(particles%x_start(2, n), source = x)
       allocate(particles%vol(n), source = vol)
@@ -272,6 +275,84 @@ contains
       allocate(particles%f_ext(2, n), source = 0.0_wp)
       allocate(particles%mat(n), source = 1)
    end subroutine create_particles_at_points
+
+   pure subroutine create_particles_axisymmetric(particles, x_min, length, np, rho, status)
+      !! Fills a cylindrical cross-section [r_min, r_min + dr_tot] x [z_min, z_min + dz_tot] with np(1) by np(2) particles
+      !! at cell centres. Each particle represents a full 2*pi ring around r = 0.
+      type(particles_2d_t), intent(out) :: particles
+      real(wp), intent(in) :: x_min(2)   !! bottom left corner (r_min >= 0, z_min)
+      real(wp), intent(in) :: length(2)  !! radial thickness and axial height
+      integer,  intent(in) :: np(2)      !! number of particles in r and z
+      real(wp), intent(in) :: rho        !! density
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
+
+      type(mpm_status_t) :: problem
+      real(wp), allocatable :: x(:,:)
+      integer :: i, j, p_i
+
+      if (.not. x_min(1) >= 0.0_wp) then
+         problem = input_error("create_particles_axisymmetric", "r_min must be >= 0")
+      else if (.not. all(length > 0.0_wp)) then
+         problem = input_error("create_particles_axisymmetric", "length must be positive")
+      else if (any(np < 1)) then
+         problem = input_error("create_particles_axisymmetric", "np must be at least 1")
+      else if (.not. rho > 0.0_wp) then
+         problem = input_error("create_particles_axisymmetric", "rho must be positive")
+      end if
+      call report(problem, status)
+      if (problem%failed()) return
+
+      allocate(x(2, np(1)*np(2)))
+      p_i = 0
+      do j = 1, np(2)
+         do i = 1, np(1)
+            p_i = p_i + 1
+            x(1, p_i) = x_min(1) + (real(i, wp) - 0.5_wp)*length(1)/np(1)
+            x(2, p_i) = x_min(2) + (real(j, wp) - 0.5_wp)*length(2)/np(2)
+         end do
+      end do
+      call create_particles_axisymmetric_at_points(particles, x, (length(1)/np(1))*(length(2)/np(2)), rho, status)
+   end subroutine create_particles_axisymmetric
+
+   pure subroutine create_particles_axisymmetric_at_points(particles, x, area, rho, status)
+      !! Axisymmetric ring particles at the given (r, z) points, each with cross-sectional area `area` in the r-z plane.
+      !! Volume of particle p is 2*pi*r_p*area, mass is rho*vol_p.
+      type(particles_2d_t), intent(out) :: particles
+      real(wp), intent(in) :: x(:,:)   !! positions (2, np): row 1 = r > 0, row 2 = z
+      real(wp), intent(in) :: area     !! cross-sectional area dr*dz of each particle in the r-z plane
+      real(wp), intent(in) :: rho      !! density
+      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
+
+      type(mpm_status_t) :: problem
+      integer :: n
+
+      n = size(x, 2)
+      if (size(x, 1) /= 2 .or. n < 1) then
+         problem = input_error("create_particles_axisymmetric", "x must be (2, np), with at least one particle")
+      else if (.not. all(x(1, :) > 0.0_wp)) then
+         problem = input_error("create_particles_axisymmetric", "every particle radius r must be > 0")
+      else if (.not. area > 0.0_wp) then
+         problem = input_error("create_particles_axisymmetric", "area must be positive")
+      else if (.not. rho > 0.0_wp) then
+         problem = input_error("create_particles_axisymmetric", "rho must be positive")
+      end if
+      call report(problem, status)
+      if (problem%failed()) return
+
+      particles%np       = n
+      particles%geometry = GEOM_AXISYMMETRIC
+      allocate(particles%x(2, n), source = x)
+      allocate(particles%x_start(2, n), source = x)
+      allocate(particles%vol(n), source = 2.0_wp * PI * x(1,:) * area)
+      allocate(particles%m(n), source = rho * particles%vol)
+      allocate(particles%vel(2, n), source = 0.0_wp)
+      allocate(particles%eps(6, n), source = 0.0_wp)
+      allocate(particles%deps(6, n), source = 0.0_wp)
+      allocate(particles%domega(n), source = 0.0_wp)
+      allocate(particles%sig(6, n), source = 0.0_wp)
+      allocate(particles%f_ext(2, n), source = 0.0_wp)
+      allocate(particles%mat(n), source = 1)
+   end subroutine create_particles_axisymmetric_at_points
 
    pure function disk_points(centre, radius, spacing) result(x)
       !! The points of a square pattern that lie inside a disk. Each stands for an area of spacing**2.
@@ -317,6 +398,8 @@ contains
 
       if (scheme /= "usl" .and. scheme /= "musl") then
          problem = input_error("step_motion", "scheme must be usl or musl")
+      else if (particles%geometry /= GEOM_PLANE_STRAIN .and. particles%geometry /= GEOM_AXISYMMETRIC) then
+         problem = input_error("step_motion", "geometry must be GEOM_PLANE_STRAIN or GEOM_AXISYMMETRIC")
       else
          problem = particle_error(MPM_OUTSIDE_GRID, "step_motion", "is outside the grid before the step", &
                                   is_outside(grid, particles))
@@ -331,8 +414,14 @@ contains
       call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, &
                              grid%mass, grid%mom)
 
-      call internal_force(particles%x, particles%vol, particles%sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, &
-                          grid%f)
+      select case (particles%geometry)
+      case (GEOM_PLANE_STRAIN)
+         call internal_force_plane_strain(particles%x, particles%vol, particles%sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, &
+                                          grid%basis, grid%f)
+      case (GEOM_AXISYMMETRIC)
+         call internal_force_axisymmetric(particles%x, particles%vol, particles%sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, &
+                                          grid%basis, grid%f)
+      end select
       call external_force(particles%x, particles%f_ext, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, f_ext)
       grid%f = grid%f + f_ext
 
@@ -358,8 +447,14 @@ contains
       end select
 
       ! Strain before move, so the gradients are at the old positions
-      call update_strain(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, vel_strain, dt, &
-                         particles%deps, particles%eps, particles%vol, particles%domega)
+      select case (particles%geometry)
+      case (GEOM_PLANE_STRAIN)
+         call update_strain_plane_strain(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, vel_strain, dt, &
+                                         particles%deps, particles%eps, particles%vol, particles%domega)
+      case (GEOM_AXISYMMETRIC)
+         call update_strain_axisymmetric(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, vel_strain, dt, &
+                                         particles%deps, particles%eps, particles%vol, particles%domega)
+      end select
 
       ! The soil model adds the stress from the strain. Turning with the material comes first, and is done here
       call rotate_stress(particles%domega, particles%sig)
@@ -380,6 +475,9 @@ contains
       allocate(outside(particles%np))
       do concurrent (p_i = 1:particles%np)
          outside(p_i) = .not. all(is_inside(particles%x(:, p_i), grid%x_min, grid%x_max))
+         if (particles%geometry == GEOM_AXISYMMETRIC) then
+            outside(p_i) = outside(p_i) .or. (.not. particles%x(1, p_i) > 0.0_wp)
+         end if
       end do
    end function is_outside
 

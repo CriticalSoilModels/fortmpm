@@ -5,8 +5,9 @@
 module test_g2p_2d
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
-   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_2d_t, create_grid, internal_force, &
-                      pic_velocity, flip_velocity, update_particle_velocity, update_strain, move_particles, &
+   use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, grid_2d_t, create_grid, internal_force_plane_strain, &
+                      pic_velocity, flip_velocity, update_particle_velocity, update_strain_1d, update_strain_plane_strain, &
+                      move_particles, &
                       rotate_stress, particles_2d_t, create_particles, step_motion
    implicit none
    private
@@ -89,7 +90,7 @@ contains
          deps = 99.0_wp   ! leftovers from a previous step
          eps  = 1.0_wp    ! the increment must be added to this
          volp = 2.0_wp
-         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
+         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
 
          write(error_unit, '(a, i0, a, 6f8.4)') "       basis ", bases(b), ", deps got      ", deps(:, 1)
          write(error_unit, '(a, 6f8.4)')        "                deps expected ", expected
@@ -115,7 +116,7 @@ contains
          grid%vel = linear_field(grid, v0, turn)
          eps  = 0.0_wp
          volp = 1.0_wp
-         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
+         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
          write(error_unit, '(a, i0, a, es9.2)') "       basis ", bases(b), ", largest strain ", maxval(abs(deps))
          call check(error, all(abs(deps) < tol), "a rotation must give no strain")
          if (allocated(error)) return
@@ -123,7 +124,7 @@ contains
          if (allocated(error)) return
          ! And with strain as well: dvx/dy = 0.4 and dvy/dx = 0.7
          grid%vel = linear_field(grid, v0, grad)
-         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
+         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
          call check(error, all(abs(domega - 0.5_wp*(0.7_wp - 0.4_wp)*dt) < tol), "wrong angle when the particle also strains")
          if (allocated(error)) return
       end do
@@ -154,7 +155,7 @@ contains
          small = [-10.0_wp, -20.0_wp, 0.0_wp]
          dw    = angle/n
          do step = 1, n
-            call update_strain(block%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dw, block%deps, &
+            call update_strain_plane_strain(block%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dw, block%deps, &
                                block%eps, block%vol, block%domega)
             call rotate_stress(block%domega, block%sig)
             call move_particles(grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dw, block%x)
@@ -252,8 +253,8 @@ contains
          sig      = 2*sig - 1
          vol_old  = volp
          eps      = 0.0_wp
-         call internal_force(xp, volp, sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
-         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
+         call internal_force_plane_strain(xp, volp, sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
+         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
 
          work_grid = dt*sum(grid%f*grid%vel)
          work_p    = 0.0_wp
@@ -288,8 +289,8 @@ contains
          eps_1d  = 0.0_wp
          volp    = 1.0_wp
          vol_1d  = 1.0_wp
-         call update_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
-         call update_strain(xp(1, :), grid%x_node_1(1), grid%h, grid%n_x, grid%basis, v_row, dt, deps_1d, eps_1d, vol_1d)
+         call update_strain_plane_strain(xp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, dt, deps, eps, volp, domega)
+         call update_strain_1d(xp(1, :), grid%x_node_1(1), grid%h, grid%n_x, grid%basis, v_row, dt, deps_1d, eps_1d, vol_1d)
          call check(error, all(abs(deps - deps_1d) < tol) .and. all(abs(volp - vol_1d) < tol), "not the same as in 1D")
          if (allocated(error)) return
       end do

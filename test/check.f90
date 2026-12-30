@@ -19,12 +19,13 @@ program check
    use test_model_2d, only: collect_model_2d
    use test_material, only: collect_material
    use test_status, only: collect_status
+   use test_axisymmetric, only: collect_axisymmetric
    implicit none
    type(testsuite_type), allocatable :: suites(:)
    integer :: stat, is
 
    stat = 0
-   allocate(suites(17))
+   allocate(suites(18))
    suites(1) = new_testsuite("shape", collect_shape)
    suites(2) = new_testsuite("transfer", collect_transfer)
    suites(3) = new_testsuite("force", collect_force)
@@ -42,6 +43,7 @@ program check
    suites(15) = new_testsuite("grid_2d", collect_grid_2d)
    suites(16) = new_testsuite("g2p_2d", collect_g2p_2d)
    suites(17) = new_testsuite("analysis", collect_analysis)
+   suites(18) = new_testsuite("axisymmetric", collect_axisymmetric)
 
    do is = 1, size(suites)
       write(error_unit, '("# Testing: ", a)') suites(is)%name

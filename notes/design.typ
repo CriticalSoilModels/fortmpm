@@ -18,6 +18,10 @@
   program that sets up and runs it, then plots the results in Fortran.
 - #decided Plotting uses `fplotlib`, pinned to a commit because it is version 0.1.0.
 - #proposed `test-drive` is used for tests. `critical-soil-models` is added at the soil column step.
+- #decided (2026-12-29, user) *2D axisymmetry $(r, z, theta)$ shares `grid_2d_t`, `particles_2d_t` and `step_motion_2d`.*
+  - Direction 1 is $r > 0$, direction 2 is $z$, direction 3 is hoop $theta$ (matching Voigt slots `rr, zz, tt, rz, rtheta, ztheta`).
+  - Particle ring volumes use the full $2 pi r_p$ factor ($V_p = 2 pi r_p Delta r Delta z$, $m_p = rho V_p$) so masses, energies and forces match the real 3D body directly (important for the rigid PFFP cone).
+  - `particles_2d_t` carries `geometry` (`GEOM_PLANE_STRAIN` or `GEOM_AXISYMMETRIC`), and `step_motion_2d` dispatches `internal_force` and `update_strain` on it. All other 2D kernels (P2G, external force, walls, ghosts, G2P velocity, stress rotation, move, soil models) are shared unchanged.
 - #decided (2026-12-29, user) *Examples, plotting, films, reporting and the Qt GUI move to a separate repository, `fortMPM-analysis`* (sibling folder `../fortMPM-analysis`). `fortMPM` stays a pure solver library with no plotting (`fplotlib`) or Qt dependency, keeping only the pure physics diagnostics (`kinetic_energy`, `elastic_energy`, `centre_of_mass`). A future `fortMPM-examples` repo can split the example test cases from `fortMPM-analysis` later if needed.
 - #superseded (2026-12-29, moved to `fortMPM-analysis`) (2026-12-26, user) `example/` has subfolders, grouped by what is tested: `elastic_bar`, `gravity`, `soil_models`, `plotting`. Model scripts live there, one program per file, and write to `output/`, which
   git ignores.

@@ -10,7 +10,7 @@ module mod_mpm_g2p
    implicit none
    private
    public :: pic_velocity, flip_velocity, update_particle_velocity
-   public :: update_strain, move_particles
+   public :: update_strain_1d, update_strain_plane_strain, update_strain_axisymmetric, move_particles
 
    ! Generic: grid_vel(:) picks the 1D version, grid_vel(:,:) the 2D one. The same for the others.
 
@@ -25,10 +25,6 @@ module mod_mpm_g2p
    interface update_particle_velocity
       module procedure update_particle_velocity_1d, update_particle_velocity_2d
    end interface update_particle_velocity
-
-   interface update_strain
-      module procedure update_strain_1d, update_strain_plane_strain
-   end interface update_strain
 
    interface move_particles
       module procedure move_particles_1d, move_particles_2d
@@ -296,6 +292,46 @@ contains
          volp(p_i) = volp(p_i) * (1.0_wp + deps(1, p_i) + deps(2, p_i))
       end do
    end subroutine update_strain_plane_strain
+
+   pure subroutine update_strain_axisymmetric(xp, x_node_1, h, n_x, n_y, basis, grid_vel, dt, deps, eps, volp, domega)
+      !! Strain increment, total strain, ring volume update, and in-plane spin from the grid velocity in axisymmetry.
+      !! Call before move_particles: the gradients and r_p are at the start-of-step positions.
+      real(wp), intent(in)    :: xp(:,:)         !! particle positions (2, np): row 1 = r > 0, row 2 = z
+      real(wp), intent(in)    :: x_node_1(2)     !! position of node 1
+      real(wp), intent(in)    :: h               !! node spacing
+      integer,  intent(in)    :: n_x             !! nodes in a row (r), ghosts included
+      integer,  intent(in)    :: n_y             !! nodes in a column (z), ghosts included
+      integer,  intent(in)    :: basis           !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      real(wp), intent(in)    :: grid_vel(2, n_x*n_y)  !! nodal velocity (r, z)
+      real(wp), intent(in)    :: dt              !! time step
+      real(wp), intent(out)   :: deps(:,:)       !! particle strain increments (6, np) in order rr, zz, tt, rz, rtheta, ztheta
+      real(wp), intent(inout) :: eps(:,:)        !! particle total strains (6, np)
+      real(wp), intent(inout) :: volp(:)         !! particle ring volumes
+      real(wp), intent(out)   :: domega(:)       !! angle each particle turns in the r-z plane, radians
+
+      ! Local variables
+      integer  :: p_i, a, n_node
+      integer  :: node(MAX_SHP**2)   ! numbers of the nodes the particle feels
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2)
+
+      do concurrent (p_i = 1:size(volp)) local(a, n_node, node, shp, dshp)
+         call shape_functions_2d(xp(:, p_i), x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
+
+         deps(:, p_i) = 0.0_wp
+         domega(p_i)  = 0.0_wp
+         do a = 1, n_node
+            deps(1, p_i) = deps(1, p_i) + dt * dshp(1, a) * grid_vel(1, node(a))
+            deps(2, p_i) = deps(2, p_i) + dt * dshp(2, a) * grid_vel(2, node(a))
+            deps(3, p_i) = deps(3, p_i) + dt * shp(a)/xp(1, p_i) * grid_vel(1, node(a)) ! Hoop strain
+            deps(4, p_i) = deps(4, p_i) + dt * (dshp(2, a) * grid_vel(1, node(a)) + dshp(1, a) * grid_vel(2, node(a)))
+            domega(p_i)  = domega(p_i) + 0.5_wp * dt * (dshp(1, a) * grid_vel(2, node(a)) - dshp(2, a) * grid_vel(1, node(a)))
+         end do
+
+         eps(:, p_i) = eps(:, p_i) + deps(:, p_i)
+
+         volp(p_i) = volp(p_i) * (1.0_wp + deps(1, p_i) + deps(2, p_i) + deps(3, p_i))
+      end do
+   end subroutine update_strain_axisymmetric
 
    pure subroutine move_particles_2d(x_node_1, h, n_x, n_y, basis, grid_vel, dt, xp)
       !! Moves each particle with the grid velocity at its position, x = x + dt sum_i N_i v_i.

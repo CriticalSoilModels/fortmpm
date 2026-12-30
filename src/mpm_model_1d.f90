@@ -8,9 +8,9 @@ module mod_mpm_model_1d
    use mod_mpm_status, only: mpm_status_t, MPM_OUTSIDE_GRID, input_error, particle_error, report
    use mod_mpm_shape, only: ghost_layers, is_inside
    use mod_mpm_transfer, only: particles_to_grid
-   use mod_mpm_force, only: internal_force, external_force
+   use mod_mpm_force, only: internal_force_1d, external_force
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
-   use mod_mpm_g2p, only: update_particle_velocity, update_strain, move_particles
+   use mod_mpm_g2p, only: update_particle_velocity, update_strain_1d, move_particles
    implicit none
    private
    public :: grid_1d_t, particles_1d_t
@@ -206,7 +206,7 @@ contains
       call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%nn, grid%basis, &
                              grid%mass, grid%mom)
 
-      call internal_force(particles%x, particles%vol, particles%sig, grid%x_node_1, grid%h, grid%nn, grid%basis, grid%f)
+      call internal_force_1d(particles%x, particles%vol, particles%sig, grid%x_node_1, grid%h, grid%nn, grid%basis, grid%f)
       call external_force(particles%x, particles%f_ext, grid%x_node_1, grid%h, grid%nn, grid%basis, f_ext)
       grid%f = grid%f + f_ext
 
@@ -231,7 +231,7 @@ contains
       end select
 
       ! Strain before move, so the gradients are at the old positions
-      call update_strain(particles%x, grid%x_node_1, grid%h, grid%nn, grid%basis, vel_strain, dt, &
+      call update_strain_1d(particles%x, grid%x_node_1, grid%h, grid%nn, grid%basis, vel_strain, dt, &
                          particles%deps, particles%eps, particles%vol)
 
       call move_particles(grid%x_node_1, grid%h, grid%nn, grid%basis, grid%vel, dt, particles%x)

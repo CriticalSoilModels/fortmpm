@@ -3,7 +3,7 @@ module test_grid_2d
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, MAX_SHP, grid_2d_t, create_grid, set_wall, particles_to_grid, &
-                      internal_force, fold_ghosts, update_grid, mirror_ghosts, shape_functions_2d, mpm_status_t, MPM_BAD_INPUT
+                      internal_force_plane_strain, fold_ghosts, update_grid, mirror_ghosts, shape_functions_2d, mpm_status_t, MPM_BAD_INPUT
    implicit none
    private
    public :: collect_grid_2d
@@ -201,7 +201,7 @@ contains
       real(wp),        intent(in)    :: xp(:,:), mp(:), vp(:,:), volp(:), sig(:,:)
 
       call particles_to_grid(xp, mp, vp, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%mass, grid%mom)
-      call internal_force(xp, volp, sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
+      call internal_force_plane_strain(xp, volp, sig, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%f)
       call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%normal, grid%is_fixed, grid%mass, grid%mom, grid%f)
       call update_grid(grid%nn, grid%mass, grid%mom, grid%f, dt, grid%is_fixed, grid%min_mass, grid%acc, grid%vel)
       call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%normal, grid%is_fixed, grid%acc, grid%vel)
