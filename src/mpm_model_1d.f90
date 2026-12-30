@@ -10,7 +10,8 @@ module mod_mpm_model_1d
    use mod_mpm_transfer, only: particles_to_grid
    use mod_mpm_force, only: internal_force_1d, external_force
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
-   use mod_mpm_g2p, only: update_particle_velocity, update_strain_1d, move_particles
+   use mod_mpm_g2p, only: update_particle_velocity, move_particles
+   use mod_mpm_strain, only: update_strain_1d
    implicit none
    private
    public :: grid_1d_t, particles_1d_t

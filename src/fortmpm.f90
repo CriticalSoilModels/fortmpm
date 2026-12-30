@@ -9,9 +9,9 @@ module fortmpm
    use mod_mpm_transfer, only: particles_to_grid
    use mod_mpm_force, only: internal_force_1d, internal_force_plane_strain, internal_force_axisymmetric, external_force
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
-   use mod_mpm_g2p, only: pic_velocity, flip_velocity, update_particle_velocity, &
-      update_strain_1d, update_strain_plane_strain, update_strain_axisymmetric, &
-      update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, smooth_volumetric_strain, move_particles
+   use mod_mpm_g2p, only: pic_velocity, flip_velocity, update_particle_velocity, move_particles
+   use mod_mpm_strain, only: update_strain_1d, update_strain_plane_strain, update_strain_axisymmetric
+   use mod_mpm_bbar, only: update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, smooth_volumetric_strain
    use mod_mpm_stress, only: rotate_stress
    use mod_mpm_model_1d, only: grid_1d_t, particles_1d_t, create_grid, create_particles, &
                                map_to_grid, solve_grid, map_to_particles

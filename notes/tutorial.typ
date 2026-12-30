@@ -1630,7 +1630,7 @@ Reviewed AMD ROCm (`amdflang` targeting `gfx1100` / RX 7900 XTX), NVIDIA (`nvfor
 
 === S11.7 Volumetric locking mitigation: cell-centre $bar(B)$ and cell-averaged smoothing (2026-12-29)
 
-Added `VOL_NONE`, `VOL_CELL_CENTRE` (1-pass cell-centre $bar(B)$: `update_strain_plane_strain_bbar`, `update_strain_axisymmetric_bbar`), and `VOL_CELL_AVERAGE` (2-pass volume-weighted cell average: `smooth_volumetric_strain`) in `src/mpm_g2p.f90`, dispatched once per step via optional `vol_smooth` on `map_to_particles_2d` (zero branches inside hot loops). Plane strain shifts 2 active normal components (keeping $Delta epsilon_(33) = 0$); axisymmetry shifts all 3 normal components (hoop active). Added 7-test suite `test/test_bbar.f90`; all 20 suites pass on `ifx` (`release`, `debug`), `gfortran` (`debug`), and `lfortran` (`debug`).
+Added `VOL_NONE`, `VOL_CELL_CENTRE` (1-pass cell-centre $bar(B)$: `update_strain_plane_strain_bbar`, `update_strain_axisymmetric_bbar`), and `VOL_CELL_AVERAGE` (2-pass volume-weighted cell average: `smooth_volumetric_strain`) in `src/mpm_bbar.f90` (split out from `src/mpm_g2p.f90` alongside `src/mpm_strain.f90`, sharing the per-particle strain/spin helpers `particle_strain_plane_strain` and `particle_strain_axisymmetric`), dispatched once per step via optional `vol_smooth` on `map_to_particles_2d` (zero branches inside hot loops). Plane strain shifts 2 active normal components (keeping $Delta epsilon_(33) = 0$); axisymmetry shifts all 3 normal components (hoop active). Added 7-test suite `test/test_bbar.f90`; all 20 suites pass on `ifx` (`release`, `debug`), `gfortran` (`debug`), and `lfortran` (`debug`).
 
 Verified on Cook's membrane (`cooks_membrane_bbar.f90`, $h = 2$ m, `ppc = 2`, against $24 times 24$ Q9 SRI FEM ref):
 

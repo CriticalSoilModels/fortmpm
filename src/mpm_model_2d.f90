@@ -12,9 +12,9 @@ module mod_mpm_model_2d
    use mod_mpm_transfer, only: particles_to_grid
    use mod_mpm_force, only: internal_force_plane_strain, internal_force_axisymmetric, external_force
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
-   use mod_mpm_g2p, only: update_particle_velocity, update_strain_plane_strain, update_strain_axisymmetric, &
-                          update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, smooth_volumetric_strain, &
-                          move_particles
+   use mod_mpm_g2p, only: update_particle_velocity, move_particles
+   use mod_mpm_strain, only: update_strain_plane_strain, update_strain_axisymmetric
+   use mod_mpm_bbar, only: update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, smooth_volumetric_strain
    use mod_mpm_stress, only: rotate_stress
    implicit none
    private
