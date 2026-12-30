@@ -6,6 +6,7 @@ module mod_mpm_constants
    public :: BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC, MAX_SHP
    public :: GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC
    public :: BBAR_NONE, BBAR_CELL_CENTRE, BBAR_CELL_AVERAGE
+   public :: TRANSFER_PIC_FLIP, TRANSFER_APIC
    public :: PI
 
    ! Values of basis: which shape functions to use
@@ -24,6 +25,10 @@ module mod_mpm_constants
    integer, parameter :: BBAR_NONE         = 0   !! standard unsmoothed strain increment
    integer, parameter :: BBAR_CELL_CENTRE  = 1   !! cell-centre B-bar (kept temporarily for comparison/3D; likely remove later)
    integer, parameter :: BBAR_CELL_AVERAGE = 2   !! volume-weighted cell-averaged B-bar (symmetric PSD on all cells/bases)
+
+   ! Values of transfer: particle-grid velocity/momentum transfer scheme
+   integer, parameter :: TRANSFER_PIC_FLIP = 1   !! standard PIC/FLIP momentum transfer
+   integer, parameter :: TRANSFER_APIC     = 2   !! Affine Particle-In-Cell (Quadratic/Cubic B-splines)
 
    real(wp), parameter :: PI = acos(-1.0_wp)
 end module mod_mpm_constants

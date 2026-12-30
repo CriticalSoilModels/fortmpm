@@ -6,10 +6,11 @@
 module mod_mpm_model_2d
    use mod_mpm_kinds, only: wp
    use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC, GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC, &
-                                BBAR_NONE, BBAR_CELL_CENTRE, BBAR_CELL_AVERAGE, PI
+                                BBAR_NONE, BBAR_CELL_CENTRE, BBAR_CELL_AVERAGE, TRANSFER_PIC_FLIP, TRANSFER_APIC, PI
    use mod_mpm_status, only: mpm_status_t, MPM_OUTSIDE_GRID, input_error, particle_error, report
    use mod_mpm_shape, only: ghost_layers, is_inside
    use mod_mpm_transfer, only: particles_to_grid
+   use mod_mpm_apic, only: particles_to_grid_apic, apic_velocity
    use mod_mpm_force, only: internal_force_plane_strain, internal_force_axisymmetric, external_force
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
    use mod_mpm_g2p, only: update_particle_velocity, move_particles
@@ -56,7 +57,8 @@ module mod_mpm_model_2d
       integer  :: n_x                        !! nodes in a row, ghosts included
       integer  :: n_y                        !! nodes in a column, ghosts included
       integer  :: nn                         !! number of nodes, n_x*n_y
-      integer  :: basis                      !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
+      integer  :: basis                      !! shape functions: BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC
+      integer  :: transfer = TRANSFER_PIC_FLIP !! TRANSFER_PIC_FLIP or TRANSFER_APIC
       integer,  allocatable :: ghost(:)      !! ghost nodes; empty for linear shape functions
       integer,  allocatable :: wall(:)       !! wall(k) is the node at the edge of the domain next to ghost(k)
       integer,  allocatable :: mirror(:)     !! mirror(k) is as far inside that edge as ghost(k) is outside
@@ -83,6 +85,7 @@ module mod_mpm_model_2d
       real(wp), allocatable :: x_start(:,:)  !! positions at the start of the run (np, 2)
       real(wp), allocatable :: m(:)          !! masses (per metre in z for plane strain; full 2*pi ring for axisymmetric)
       real(wp), allocatable :: vel(:,:)      !! velocities (np, 2)
+      real(wp), allocatable :: c_affine(:,:) !! affine velocity matrices (np, 4), column-major: [c11, c21, c12, c22]
       real(wp), allocatable :: vol(:)        !! volumes (per metre in z for plane strain; full 2*pi ring for axisymmetric)
       real(wp), allocatable :: eps(:,:)      !! total strains (np, 6), tension positive
       real(wp), allocatable :: deps(:,:)     !! strain increments of the last step (np, 6)
@@ -94,20 +97,25 @@ module mod_mpm_model_2d
 
 contains
 
-   pure subroutine create_grid_2d(grid, x_min, h, n_cells, basis, status)
+   pure subroutine create_grid_2d(grid, x_min, h, n_cells, basis, status, transfer)
       !! Domain of n_cells(1) by n_cells(2) square cells with its bottom left corner at x_min, every side open and every
-      !! field zero.      !! Adds the ghost nodes the basis needs around it.
+      !! field zero. Adds the ghost nodes the basis needs around it.
       type(grid_2d_t), intent(out) :: grid
       real(wp), intent(in) :: x_min(2)    !! bottom left corner of the domain
       real(wp), intent(in) :: h           !! node spacing
       integer,  intent(in) :: n_cells(2)  !! number of cells in x and y, not counting the ones outside the domain
-      integer,  intent(in) :: basis       !! shape functions: BASIS_LINEAR or BASIS_QUADRATIC
-      type(mpm_status_t), intent(out), optional :: status  !! left out: the program stops on an error
+      integer,  intent(in) :: basis       !! shape functions: BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC
+      type(mpm_status_t), intent(out), optional :: status    !! left out: the program stops on an error
+      integer,            intent(in),  optional :: transfer  !! TRANSFER_PIC_FLIP (default) or TRANSFER_APIC
 
       type(mpm_status_t) :: problem
-      integer :: n_ghost   ! ghost nodes outside each side
-      integer :: n_pairs   ! length of the ghost, wall and mirror lists
+      integer :: n_ghost         ! ghost nodes outside each side
+      integer :: transfer_mode   ! chosen transfer scheme
+      integer :: n_pairs         ! length of the ghost, wall and mirror lists
       integer :: i, j, g, k
+
+      transfer_mode = TRANSFER_PIC_FLIP
+      if (present(transfer)) transfer_mode = transfer
 
       if (.not. h > 0.0_wp) then
          problem = input_error("create_grid", "h must be positive")
@@ -115,6 +123,10 @@ contains
          problem = input_error("create_grid", "n_cells must be at least 1")
       else if (basis /= BASIS_LINEAR .and. basis /= BASIS_QUADRATIC .and. basis /= BASIS_CUBIC) then
          problem = input_error("create_grid", "basis must be BASIS_LINEAR, BASIS_QUADRATIC or BASIS_CUBIC")
+      else if (transfer_mode /= TRANSFER_PIC_FLIP .and. transfer_mode /= TRANSFER_APIC) then
+         problem = input_error("create_grid", "transfer must be TRANSFER_PIC_FLIP or TRANSFER_APIC")
+      else if (transfer_mode == TRANSFER_APIC .and. basis == BASIS_LINEAR) then
+         problem = input_error("create_grid", "APIC requires BASIS_QUADRATIC or BASIS_CUBIC")
       end if
       call report(problem, status)
       if (problem%failed()) return
@@ -131,6 +143,7 @@ contains
       grid%n_y      = n_cells(2) + 1 + 2*n_ghost
       grid%nn       = grid%n_x*grid%n_y
       grid%basis    = basis
+      grid%transfer = transfer_mode
 
       ! Beside the left and right edges first, then below and above: see fold_ghosts
       n_pairs = 2*n_ghost*(grid%n_x + grid%n_y)
@@ -286,6 +299,7 @@ contains
       allocate(particles%vol(n), source = vol)
       allocate(particles%m(n), source = rho*vol)
       allocate(particles%vel(n, 2), source = 0.0_wp)
+      allocate(particles%c_affine(n, 4), source = 0.0_wp)
       allocate(particles%eps(n, 6), source = 0.0_wp)
       allocate(particles%deps(n, 6), source = 0.0_wp)
       allocate(particles%domega(n), source = 0.0_wp)
@@ -364,6 +378,7 @@ contains
       allocate(particles%vol(n), source = 2.0_wp * PI * x(:, 1) * area)
       allocate(particles%m(n), source = rho * particles%vol)
       allocate(particles%vel(n, 2), source = 0.0_wp)
+      allocate(particles%c_affine(n, 4), source = 0.0_wp)
       allocate(particles%eps(n, 6), source = 0.0_wp)
       allocate(particles%deps(n, 6), source = 0.0_wp)
       allocate(particles%domega(n), source = 0.0_wp)
@@ -414,8 +429,7 @@ contains
       call report(problem, status)
       if (problem%failed()) return
 
-      call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, &
-                             grid%mass, grid%mom)
+      call p2g_transfer(grid, particles)
 
       select case (particles%geometry)
       case (GEOM_PLANE_STRAIN)
@@ -469,16 +483,14 @@ contains
          return
       end if
 
-      call update_particle_velocity(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, &
-                                    grid%acc, dt, flip_fraction, particles%vel)
+      call g2p_velocity(grid, particles, dt, flip_fraction)
 
       select case (scheme)
       case ("usl")
          grid%vel_strain = grid%vel
       case ("musl")
          grid%f_ext = 0.0_wp
-         call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%n_x, grid%n_y, &
-                                grid%basis, grid%mass, grid%mom)
+         call p2g_transfer(grid, particles)
          call fold_ghosts(grid%ghost, grid%wall, grid%mirror, grid%normal, grid%is_fixed, grid%mass, grid%mom, grid%f_ext)
          call update_grid(grid%nn, grid%mass, grid%mom, grid%f_ext, dt, grid%is_fixed, grid%min_mass, &
                           grid%acc_work, grid%vel_strain)
@@ -521,6 +533,38 @@ contains
       problem = particle_error(MPM_OUTSIDE_GRID, "map_to_particles", "left the grid", is_outside(grid, particles))
       call report(problem, status)
    end subroutine map_to_particles_2d
+
+   pure subroutine p2g_transfer(grid, particles)
+      !! Dispatch particle-to-grid mass/momentum transfer to plain-array kernels once per step.
+      type(grid_2d_t),      intent(inout) :: grid
+      type(particles_2d_t), intent(in)    :: particles
+
+      select case (grid%transfer)
+      case (TRANSFER_APIC)
+         call particles_to_grid_apic(particles%x, particles%m, particles%vel, particles%c_affine, &
+                                     grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%mass, grid%mom)
+      case default
+         call particles_to_grid(particles%x, particles%m, particles%vel, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, &
+                                grid%mass, grid%mom)
+      end select
+   end subroutine p2g_transfer
+
+   pure subroutine g2p_velocity(grid, particles, dt, flip_fraction)
+      !! Dispatch grid-to-particle velocity update to plain-array kernels once per step.
+      type(grid_2d_t),      intent(in)    :: grid
+      type(particles_2d_t), intent(inout) :: particles
+      real(wp),             intent(in)    :: dt
+      real(wp),             intent(in)    :: flip_fraction
+
+      select case (grid%transfer)
+      case (TRANSFER_APIC)
+         call apic_velocity(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, &
+                            particles%vel, particles%c_affine)
+      case default
+         call update_particle_velocity(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, grid%vel, &
+                                       grid%acc, dt, flip_fraction, particles%vel)
+      end select
+   end subroutine g2p_velocity
 
    pure function is_outside(grid, particles) result(outside)
       !! True for every particle that is not in the domain.

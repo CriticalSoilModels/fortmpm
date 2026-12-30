@@ -77,8 +77,8 @@ contains
    end subroutine flip_velocity_1d
 
    pure subroutine update_particle_velocity_1d(xp, x_node_1, h, nn, basis, grid_vel, grid_acc, dt, flip_fraction, vp)
-      !! Blend of the two: v_p = (1 - flip_fraction) v_PIC + flip_fraction v_FLIP.
-      !! Call pic_velocity and flip_velocity, each on its own copy of the velocities.
+      !! Blend of PIC and FLIP: v_p = (1 - flip_fraction) v_PIC + flip_fraction v_FLIP.
+      !! Fast-paths pure PIC (0) and pure FLIP (1); otherwise fuses both in a single pass with zero allocations.
       real(wp), intent(in)    :: xp(:)          !! particle positions
       real(wp), intent(in)    :: x_node_1       !! position of node 1
       real(wp), intent(in)    :: h              !! node spacing
@@ -90,16 +90,24 @@ contains
       real(wp), intent(in)    :: flip_fraction  !! 0 = pure PIC, 1 = pure FLIP; 0.99 is common
       real(wp), intent(inout) :: vp(:)          !! particle velocities: old on entry, new on exit
 
-      ! Local variables
-      real(wp), allocatable :: vp_pic(:), vp_flip(:)
+      integer  :: p_i, n_id, n_id_right, n_shp
+      real(wp) :: shp(MAX_SHP), dshp_by_dx(MAX_SHP), v_pic, dv_flip, one_m_flip
 
-      allocate(vp_pic(size(xp)), source = 0.0_wp)
-      allocate(vp_flip(size(xp)), source = vp)
+      if (flip_fraction == 0.0_wp) then
+         call pic_velocity_1d(xp, x_node_1, h, nn, basis, grid_vel, vp)
+      else if (flip_fraction == 1.0_wp) then
+         call flip_velocity_1d(xp, x_node_1, h, nn, basis, grid_acc, dt, vp)
+      else
+         one_m_flip = 1.0_wp - flip_fraction
+         do concurrent (p_i = 1:size(xp)) local(n_id, n_id_right, n_shp, shp, dshp_by_dx, v_pic, dv_flip)
+            call shape_functions(xp(p_i), x_node_1, h, nn, basis, n_shp, n_id, shp, dshp_by_dx)
 
-      call pic_velocity_1d(xp, x_node_1, h, nn, basis, grid_vel, vp_pic)
-      call flip_velocity_1d(xp, x_node_1, h, nn, basis, grid_acc, dt, vp_flip)
-
-      vp = (1.0_wp - flip_fraction) * vp_pic + flip_fraction * vp_flip
+            n_id_right = n_id + n_shp - 1
+            v_pic      = sum(shp(1:n_shp) * grid_vel(n_id:n_id_right))
+            dv_flip    = dt * sum(shp(1:n_shp) * grid_acc(n_id:n_id_right))
+            vp(p_i)    = one_m_flip * v_pic + flip_fraction * (vp(p_i) + dv_flip)
+         end do
+      end if
    end subroutine update_particle_velocity_1d
 
    pure subroutine move_particles_1d(x_node_1, h, nn, basis, grid_vel, dt, xp)
@@ -190,7 +198,8 @@ contains
    end subroutine flip_velocity_2d
 
    pure subroutine update_particle_velocity_2d(xp, x_node_1, h, n_x, n_y, basis, grid_vel, grid_acc, dt, flip_fraction, vp)
-      !! Blend of the two: v_p = (1 - flip_fraction) v_PIC + flip_fraction v_FLIP.
+      !! Blend of PIC and FLIP: v_p = (1 - flip_fraction) v_PIC + flip_fraction v_FLIP.
+      !! Fast-paths pure PIC (0) and pure FLIP (1); otherwise fuses both in a single pass with zero allocations.
       real(wp), intent(in)    :: xp(:,:)               !! particle positions (np, 2)
       real(wp), intent(in)    :: x_node_1(2)           !! position of node 1
       real(wp), intent(in)    :: h                     !! node spacing
@@ -203,15 +212,38 @@ contains
       real(wp), intent(in)    :: flip_fraction         !! 0 = pure PIC, 1 = pure FLIP; 0.99 is common
       real(wp), intent(inout) :: vp(:,:)               !! particle velocities (np, 2): old on entry, new on exit
 
-      real(wp), allocatable :: vp_pic(:,:), vp_flip(:,:)
+      integer  :: p_i, a, n_node, node_i
+      integer  :: node(MAX_SHP**2)
+      real(wp) :: shp(MAX_SHP**2), dshp(2, MAX_SHP**2), x_p(2)
+      real(wp) :: vx_pic, vy_pic, dvx_flip, dvy_flip, w, one_m_flip
 
-      allocate(vp_pic(size(xp, 1), 2), source = 0.0_wp)
-      allocate(vp_flip(size(xp, 1), 2), source = vp)
+      if (flip_fraction == 0.0_wp) then
+         call pic_velocity_2d(xp, x_node_1, h, n_x, n_y, basis, grid_vel, vp)
+      else if (flip_fraction == 1.0_wp) then
+         call flip_velocity_2d(xp, x_node_1, h, n_x, n_y, basis, grid_acc, dt, vp)
+      else
+         one_m_flip = 1.0_wp - flip_fraction
+         do concurrent (p_i = 1:size(xp, 1)) local(a, n_node, node_i, node, shp, dshp, x_p, &
+            vx_pic, vy_pic, dvx_flip, dvy_flip, w)
+            x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
+            call shape_functions_2d(x_p, x_node_1, h, n_x, n_y, basis, n_node, node, shp, dshp)
 
-      call pic_velocity_2d(xp, x_node_1, h, n_x, n_y, basis, grid_vel, vp_pic)
-      call flip_velocity_2d(xp, x_node_1, h, n_x, n_y, basis, grid_acc, dt, vp_flip)
-
-      vp = (1.0_wp - flip_fraction) * vp_pic + flip_fraction * vp_flip
+            vx_pic   = 0.0_wp
+            vy_pic   = 0.0_wp
+            dvx_flip = 0.0_wp
+            dvy_flip = 0.0_wp
+            do a = 1, n_node
+               node_i   = node(a)
+               w        = shp(a)
+               vx_pic   = vx_pic   + w * grid_vel(1, node_i)
+               vy_pic   = vy_pic   + w * grid_vel(2, node_i)
+               dvx_flip = dvx_flip + w * grid_acc(1, node_i)
+               dvy_flip = dvy_flip + w * grid_acc(2, node_i)
+            end do
+            vp(p_i, 1) = one_m_flip * vx_pic + flip_fraction * (vp(p_i, 1) + dt * dvx_flip)
+            vp(p_i, 2) = one_m_flip * vy_pic + flip_fraction * (vp(p_i, 2) + dt * dvy_flip)
+         end do
+      end if
    end subroutine update_particle_velocity_2d
 
    pure subroutine move_particles_2d(x_node_1, h, n_x, n_y, basis, grid_vel, dt, xp)

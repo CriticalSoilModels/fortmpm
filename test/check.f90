@@ -22,12 +22,13 @@ program check
    use test_status, only: collect_status
    use test_axisymmetric, only: collect_axisymmetric
    use test_bbar, only: collect_bbar
+   use test_apic, only: collect_apic
    implicit none
    type(testsuite_type), allocatable :: suites(:)
    integer :: stat, is
 
    stat = 0
-   allocate(suites(20))
+   allocate(suites(21))
    suites(1) = new_testsuite("shape", collect_shape)
    suites(2) = new_testsuite("transfer", collect_transfer)
    suites(3) = new_testsuite("force", collect_force)
@@ -48,6 +49,7 @@ program check
    suites(18) = new_testsuite("axisymmetric", collect_axisymmetric)
    suites(19) = new_testsuite("shape_cubic", collect_shape_cubic)
    suites(20) = new_testsuite("bbar", collect_bbar)
+   suites(21) = new_testsuite("apic", collect_apic)
 
    do is = 1, size(suites)
       write(error_unit, '("# Testing: ", a)') suites(is)%name
