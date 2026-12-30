@@ -2,7 +2,7 @@
 module fortmpm
    use mod_mpm_kinds, only: wp
    use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC, MAX_SHP, GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC, &
-                                VOL_NONE, VOL_CELL_CENTRE, VOL_CELL_AVERAGE, PI
+                                BBAR_NONE, BBAR_CELL_CENTRE, BBAR_CELL_AVERAGE, PI
    use mod_mpm_status, only: mpm_status_t, MPM_OK, MPM_BAD_INPUT, MPM_OUTSIDE_GRID, MPM_STRESS_FAILED
    use mod_mpm_shape, only: linear_shape_functions, quadratic_shape_functions, cubic_shape_functions, shape_functions, &
                             combine_shape_functions, node_numbers, is_inside, shape_functions_2d
@@ -11,7 +11,7 @@ module fortmpm
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
    use mod_mpm_g2p, only: pic_velocity, flip_velocity, update_particle_velocity, move_particles
    use mod_mpm_strain, only: update_strain_1d, update_strain_plane_strain, update_strain_axisymmetric
-   use mod_mpm_bbar, only: update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, smooth_volumetric_strain
+   use mod_mpm_bbar, only: update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, apply_bbar_cell_average
    use mod_mpm_stress, only: rotate_stress
    use mod_mpm_model_1d, only: grid_1d_t, particles_1d_t, create_grid, create_particles, &
                                map_to_grid, solve_grid, map_to_particles
@@ -28,13 +28,13 @@ module fortmpm
              combine_shape_functions, node_numbers, is_inside
    public :: shape_functions_2d
    public :: BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC, MAX_SHP, GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC, &
-             VOL_NONE, VOL_CELL_CENTRE, VOL_CELL_AVERAGE, PI
+             BBAR_NONE, BBAR_CELL_CENTRE, BBAR_CELL_AVERAGE, PI
    public :: particles_to_grid
    public :: internal_force_1d, internal_force_plane_strain, internal_force_axisymmetric, external_force
    public :: fold_ghosts, update_grid, mirror_ghosts
    public :: pic_velocity, flip_velocity, update_particle_velocity, update_strain_1d, update_strain_plane_strain, &
              update_strain_axisymmetric, update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, &
-             smooth_volumetric_strain, move_particles
+             apply_bbar_cell_average, move_particles
    public :: rotate_stress
    public :: grid_1d_t, particles_1d_t, create_grid, create_particles, map_to_grid, solve_grid, map_to_particles
    public :: grid_2d_t, particles_2d_t, set_wall, create_particles_axisymmetric, create_particles_axisymmetric_at_points, &

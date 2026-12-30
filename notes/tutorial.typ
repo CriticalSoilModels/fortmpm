@@ -1630,20 +1630,44 @@ Reviewed AMD ROCm (`amdflang` targeting `gfx1100` / RX 7900 XTX), NVIDIA (`nvfor
 
 === S11.7 Volumetric locking mitigation: cell-centre $bar(B)$ and cell-averaged smoothing (2026-12-29)
 
-Added `VOL_NONE`, `VOL_CELL_CENTRE` (1-pass cell-centre $bar(B)$: `update_strain_plane_strain_bbar`, `update_strain_axisymmetric_bbar`), and `VOL_CELL_AVERAGE` (2-pass volume-weighted cell average: `smooth_volumetric_strain`) in `src/mpm_bbar.f90` (split out from `src/mpm_g2p.f90` alongside `src/mpm_strain.f90`, sharing the per-particle strain/spin helpers `particle_strain_plane_strain` and `particle_strain_axisymmetric`), dispatched once per step via optional `vol_smooth` on `map_to_particles_2d` (zero branches inside hot loops). Plane strain shifts 2 active normal components (keeping $Delta epsilon_(33) = 0$); axisymmetry shifts all 3 normal components (hoop active). Added 7-test suite `test/test_bbar.f90`; all 20 suites pass on `ifx` (`release`, `debug`), `gfortran` (`debug`), and `lfortran` (`debug`).
+Added `BBAR_NONE`, `BBAR_CELL_CENTRE` (1-pass cell-centre $bar(B)$: `update_strain_plane_strain_bbar`, `update_strain_axisymmetric_bbar`), and `BBAR_CELL_AVERAGE` (2-pass volume-weighted cell average: `apply_bbar_cell_average`) in `src/mpm_bbar.f90` (split out from `src/mpm_g2p.f90` alongside `src/mpm_strain.f90`, sharing the per-particle strain/spin helpers `particle_strain_plane_strain` and `particle_strain_axisymmetric`), dispatched once per step via optional `bbar` on `map_to_particles_2d` (zero branches inside hot loops). Plane strain shifts 2 active normal components (keeping $Delta epsilon_(33) = 0$); axisymmetry shifts all 3 normal components (hoop active). Added 7-test suite `test/test_bbar.f90`; all 20 suites pass on `ifx` (`release`, `debug`), `gfortran` (`debug`), and `lfortran` (`debug`).
 
 Verified on Cook's membrane (`cooks_membrane_bbar.f90`, $h = 2$ m, `ppc = 2`, against $24 times 24$ Q9 SRI FEM ref):
 
 #table(
   columns: 7,
-  table.header([*Basis*], [*`VOL_NONE` (0.30 #sym.arrow 0.499)*], [*`VOL_CELL_CENTRE`*], [*`VOL_CELL_AVERAGE`*], [*$p_"std"$ none*], [*$p_"std"$ centre*], [*$p_"std"$ avg*]),
+  table.header([*Basis*], [*`BBAR_NONE` (0.30 #sym.arrow 0.499)*], [*`BBAR_CELL_CENTRE`*], [*`BBAR_CELL_AVERAGE`*], [*$p_"std"$ none*], [*$p_"std"$ centre*], [*$p_"std"$ avg*]),
   [Linear],    [93.5% #sym.arrow 79.8%], [93.6% #sym.arrow *93.0%*], [94.0% #sym.arrow *93.5%*], [40.14], [*6.16*], [*6.17*],
   [Quadratic], [94.6% #sym.arrow 91.9%], [97.6% #sym.arrow *97.8%*], [97.0% #sym.arrow *96.1%*], [13.74], [*6.20*], [*6.17*],
   [Cubic],     [93.7% #sym.arrow 91.6%], [95.0% #sym.arrow *94.8%*], [95.3% #sym.arrow *95.0%*], [12.21], [*6.18*], [*6.16*],
 )
 
 - #insight Both methods remove intra-cell volumetric locking across all three bases (every particle inside a cell shares one volumetric strain, cutting Linear's $p_"std"$ at $nu = 0.499$ from 40.14 to 6.16). However, on Linear (Q1/P0), a faint *cell-to-cell* pressure checkerboard mode still remains visible in the pressure field because Q1/P0 violates the LBB (inf--sup) condition.
-- #insight `VOL_CELL_CENTRE` is 1-pass (no cell `reduce`, no atomics on GPU) and gives the best accuracy with Quadratic B-splines (97.8% of the Q9 FEM ref, literally zero locking drop from $nu = 0.30$ to $0.499$).
+- #insight `BBAR_CELL_CENTRE` is 1-pass (no cell `reduce`, no atomics on GPU) and gave slightly higher tip displacement on coarse $h = 2$ Quadratic B-splines (97.8% vs. 96.1%), but see S11.8 for its stability failure on partial boundary cells and axisymmetric Quadratic B-splines.
+
+=== S11.8 Cell-averaged vs. cell-centre $bar(B)$ and incompressible benchmark suite (2026-12-29)
+
+Both `BBAR_CELL_CENTRE` and `BBAR_CELL_AVERAGE` are *strictly cell-local* $bar(B)$ methods — neither maps volumetric strain to grid nodes, so neither diffuses across cell boundaries:
+
+- *Cell-centre $bar(B)$ (`BBAR_CELL_CENTRE`, 1 pass):* replaces each particle's volumetric strain with the divergence evaluated at the centre of its background cell $x_"cell"$. Because `internal_force` integrates stress back to the grid using $nabla N(x_p)$ at particle positions rather than $x_"cell"$, the volumetric stiffness $K_"vol" ~ sum_(p in c) V_p B_p^T D_"vol" B_"cell"$ is *non-symmetric* on partially filled boundary cells, axisymmetric $2 pi r$ weighting, and higher-order B-splines.
+- *Cell-averaged $bar(B)$ (`BBAR_CELL_AVERAGE`, 2 passes):* computes the volume-weighted average $Delta bar(epsilon)_(v,c) = (sum_(p in c) V_(p,0) Delta epsilon_(v,p)) \/ (sum_(p in c) V_(p,0))$ over the cell and shifts each particle's active normal components to match (keeping deviatoric strain and spin untouched). Defining $bar(B)_c = (1 \/ V_c) sum_(p in c) V_p B_p$ gives $K_"vol" = V_c bar(B)_c^T D_"vol" bar(B)_c$, which is *always symmetric positive semi-definite* for any particle distribution, basis, or geometry, and avoids a second `shape_functions_2d` call per particle.
+
+Cook's membrane $h$-refinement (`cooks_membrane_study.f90`, $h = 8, 4, 2, 1$ m, `ppc = 2`, $nu = 0.495$): `BBAR_CELL_CENTRE` went unstable at $h = 1$ m on *all three bases* (a single particle near the slanted top-right corner left the grid around steps 5,200--7,600 / 10,142), whereas `BBAR_CELL_AVERAGE` remained stable and matched the $nu = 0.30$ convergence curve (Linear 96.4%, Quadratic 98.0%, Cubic 97.7% of Q9 SRI FEM).
+
+Added five incompressible / nearly-incompressible benchmarks in `fortMPM-analysis/example/incompressible/` using shared analytical solutions in `fortMPM-analysis/src/mpma_analytical.f90`:
+
+#table(
+  columns: 4,
+  table.header([*Benchmark*], [*Exact / ref*], [*`BBAR_NONE` (Linear)*], [*`BBAR_CELL_AVERAGE` (Linear)*]),
+  [Lamé cylinder ($nu = 0.499$, axi)],        [Exact Lamé],   [`srr` err 823%, $p_"std"$ = 28.35 kPa], [*2.53%*, $p_"std"$ = 0.0060 kPa (Quad: 1.07--1.44%)],
+  [Timoshenko cantilever ($nu = 0.499$, PS)], [20.66 mm],     [16.4% ($h = 0.5$) / 37.2% ($h = 0.25$)], [*94.0%* / *94.3%*, clean bending $p$],
+  [Prandtl strip footing (PS, Tresca)],       [5.1416 $c_u$], [6.3990 $c_u$ (+24.5%)],                 [*5.0087 $c_u$ (-2.58%)*],
+  [Circular footing (axi, rough, Tresca)],    [6.0500 $c_u$], [12.4673 $c_u$ (+106.1%)],               [*5.9629 $c_u$ (-1.44%)*],
+  [Cavity expansion (axi, Tresca)],           [2.7594 $c_u$], [3.6850 $c_u$ (+33.5%, #sym.plus.minus;30 $c_u$ noise)], [*2.8369 $c_u$ (+2.81%)*],
+)
+
+- #insight On `lame_incompressible`, Quadratic `BBAR_CELL_CENTRE` blew up to 600% stress error while Quadratic `BBAR_CELL_AVERAGE` achieved 1.07--1.44% across displacement and all stress components.
+- #decided (2026-12-29, user) Renamed the volumetric locking API to consistent `BBAR_*` / `bbar` nomenclature (`BBAR_NONE`, `BBAR_CELL_CENTRE`, `BBAR_CELL_AVERAGE`, `apply_bbar_cell_average`, and `map_to_particles(..., bbar=...)`). Keep `BBAR_CELL_CENTRE` in the code for now (e.g. for comparison when testing 3D), but plan to remove it later since `BBAR_CELL_AVERAGE` is strictly superior in stability and generality and `BBAR_CELL_CENTRE` is expected to suffer the same non-symmetry instability in 3D.
 
 
 

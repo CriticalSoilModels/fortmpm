@@ -6,7 +6,7 @@
 module mod_mpm_model_2d
    use mod_mpm_kinds, only: wp
    use mod_mpm_constants, only: BASIS_LINEAR, BASIS_QUADRATIC, BASIS_CUBIC, GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC, &
-                                VOL_NONE, VOL_CELL_CENTRE, VOL_CELL_AVERAGE, PI
+                                BBAR_NONE, BBAR_CELL_CENTRE, BBAR_CELL_AVERAGE, PI
    use mod_mpm_status, only: mpm_status_t, MPM_OUTSIDE_GRID, input_error, particle_error, report
    use mod_mpm_shape, only: ghost_layers, is_inside
    use mod_mpm_transfer, only: particles_to_grid
@@ -14,7 +14,7 @@ module mod_mpm_model_2d
    use mod_mpm_grid, only: fold_ghosts, update_grid, mirror_ghosts
    use mod_mpm_g2p, only: update_particle_velocity, move_particles
    use mod_mpm_strain, only: update_strain_plane_strain, update_strain_axisymmetric
-   use mod_mpm_bbar, only: update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, smooth_volumetric_strain
+   use mod_mpm_bbar, only: update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, apply_bbar_cell_average
    use mod_mpm_stress, only: rotate_stress
    implicit none
    private
@@ -440,7 +440,7 @@ contains
       call mirror_ghosts(grid%ghost, grid%wall, grid%mirror, grid%normal, grid%is_fixed, grid%acc, grid%vel)
    end subroutine solve_grid_2d
 
-   pure subroutine map_to_particles_2d(grid, particles, dt, scheme, flip_fraction, status, vol_smooth)
+   pure subroutine map_to_particles_2d(grid, particles, dt, scheme, flip_fraction, status, bbar)
       !! Phase 3 of a step: update particle velocities, strains, volumes, rotated stresses and positions from the solved grid.
       !! The caller must then update particles%sig from particles%deps with its material model.
       type(grid_2d_t),      intent(inout) :: grid
@@ -448,21 +448,21 @@ contains
       real(wp),     intent(in) :: dt             !! time step
       character(*), intent(in) :: scheme         !! "usl" or "musl"
       real(wp),     intent(in) :: flip_fraction  !! 0 = PIC, 1 = FLIP
-      type(mpm_status_t), intent(out), optional :: status     !! left out: the program stops on an error
-      integer,            intent(in),  optional :: vol_smooth !! VOL_NONE (default), VOL_CELL_CENTRE, or VOL_CELL_AVERAGE
+      type(mpm_status_t), intent(out), optional :: status !! left out: the program stops on an error
+      integer,            intent(in),  optional :: bbar   !! BBAR_NONE (default), BBAR_CELL_CENTRE, or BBAR_CELL_AVERAGE
 
       type(mpm_status_t) :: problem
-      integer :: vol_mode
+      integer :: bbar_mode
 
-      vol_mode = VOL_NONE
-      if (present(vol_smooth)) vol_mode = vol_smooth
+      bbar_mode = BBAR_NONE
+      if (present(bbar)) bbar_mode = bbar
 
       if (scheme /= "usl" .and. scheme /= "musl") then
          problem = input_error("map_to_particles", "scheme must be usl or musl")
       else if (particles%geometry /= GEOM_PLANE_STRAIN .and. particles%geometry /= GEOM_AXISYMMETRIC) then
          problem = input_error("map_to_particles", "geometry must be GEOM_PLANE_STRAIN or GEOM_AXISYMMETRIC")
-      else if (vol_mode /= VOL_NONE .and. vol_mode /= VOL_CELL_CENTRE .and. vol_mode /= VOL_CELL_AVERAGE) then
-         problem = input_error("map_to_particles", "vol_smooth must be VOL_NONE, VOL_CELL_CENTRE or VOL_CELL_AVERAGE")
+      else if (bbar_mode /= BBAR_NONE .and. bbar_mode /= BBAR_CELL_CENTRE .and. bbar_mode /= BBAR_CELL_AVERAGE) then
+         problem = input_error("map_to_particles", "bbar must be BBAR_NONE, BBAR_CELL_CENTRE or BBAR_CELL_AVERAGE")
       end if
       if (problem%failed()) then
          call report(problem, status)
@@ -486,8 +486,8 @@ contains
       end select
 
       ! Strain before move, so the gradients are at the old positions. Dispatch once per step (no branch inside hot loop).
-      select case (vol_mode)
-      case (VOL_CELL_CENTRE)
+      select case (bbar_mode)
+      case (BBAR_CELL_CENTRE)
          select case (particles%geometry)
          case (GEOM_PLANE_STRAIN)
             call update_strain_plane_strain_bbar(particles%x, grid%x_node_1, grid%x_min, grid%h, grid%n_x, grid%n_y, &
@@ -507,9 +507,9 @@ contains
             call update_strain_axisymmetric(particles%x, grid%x_node_1, grid%h, grid%n_x, grid%n_y, grid%basis, &
                                             grid%vel_strain, dt, particles%deps, particles%eps, particles%vol, particles%domega)
          end select
-         if (vol_mode == VOL_CELL_AVERAGE) then
-            call smooth_volumetric_strain(particles%x, grid%x_min, grid%h, grid%node_max - grid%node_min, &
-                                          particles%geometry, particles%deps, particles%eps, particles%vol)
+         if (bbar_mode == BBAR_CELL_AVERAGE) then
+            call apply_bbar_cell_average(particles%x, grid%x_min, grid%h, grid%node_max - grid%node_min, &
+                                   particles%geometry, particles%deps, particles%eps, particles%vol)
          end if
       end select
 

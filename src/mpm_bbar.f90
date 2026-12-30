@@ -9,7 +9,7 @@ module mod_mpm_bbar
    use mod_mpm_strain, only: particle_strain_plane_strain, particle_strain_axisymmetric
    implicit none
    private
-   public :: update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, smooth_volumetric_strain
+   public :: update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, apply_bbar_cell_average
 
 contains
 
@@ -28,6 +28,7 @@ contains
       !! Plane-strain update with cell-centre B-bar volumetric smoothing (1 pass over particles).
       !! Computes the deviatoric strain and spin at each particle, and replaces the volumetric strain
       !! with the divergence evaluated at the centre of the particle's background cell.
+      !! Note: non-symmetric on partially filled/boundary cells; kept temporarily for 3D testing and likely to be removed.
       real(wp), intent(in)    :: xp(:,:)               !! particle positions at the start of the step (np, 2)
       real(wp), intent(in)    :: x_node_1(2)           !! position of node 1
       real(wp), intent(in)    :: x_min(2)              !! bottom-left corner of the domain
@@ -87,6 +88,7 @@ contains
       !! Axisymmetric strain update with cell-centre B-bar volumetric smoothing (1 pass over particles).
       !! Computes the deviatoric strain and spin at each particle, and replaces the volumetric strain
       !! with the axisymmetric divergence (including hoop term) evaluated at the cell centre.
+      !! Note: non-symmetric on non-uniform/axisymmetric cells; kept temporarily for 3D testing and likely to be removed.
       real(wp), intent(in)    :: xp(:,:)               !! particle positions at the start of the step (np, 2): r > 0, z
       real(wp), intent(in)    :: x_node_1(2)           !! position of node 1
       real(wp), intent(in)    :: x_min(2)              !! bottom-left corner of the domain
@@ -144,8 +146,8 @@ contains
       end do
    end subroutine update_strain_axisymmetric_bbar
 
-   pure subroutine smooth_volumetric_strain(xp, x_min, h, n_cells, geometry, deps, eps, volp)
-      !! Cell-averaged volumetric strain smoothing (B-bar) to relieve volumetric locking.
+   pure subroutine apply_bbar_cell_average(xp, x_min, h, n_cells, geometry, deps, eps, volp)
+      !! Volume-weighted cell-averaged B-bar to relieve volumetric locking (always symmetric PSD).
       !! Replaces each particle's volumetric strain increment with the volume-weighted average
       !! over its background cell, preserving the deviatoric part and updating eps and volp.
       real(wp), intent(in)    :: xp(:,:)      !! particle positions at the start of the step (np, 2)
@@ -208,6 +210,6 @@ contains
 
          volp(p_i)    = vol_start * (1.0_wp + deps_vol_bar)
       end do
-   end subroutine smooth_volumetric_strain
+   end subroutine apply_bbar_cell_average
 
 end module mod_mpm_bbar

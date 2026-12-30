@@ -1,13 +1,13 @@
-! Tests for volumetric strain smoothing (B-bar): both VOL_CELL_CENTRE and VOL_CELL_AVERAGE,
+! Tests for cell-local B-bar volumetric locking mitigation: both BBAR_CELL_CENTRE and BBAR_CELL_AVERAGE,
 ! in plane strain and axisymmetry.
 module test_bbar
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: new_unittest, unittest_type, error_type, check
    use fortmpm, only: wp, BASIS_LINEAR, BASIS_QUADRATIC, GEOM_PLANE_STRAIN, GEOM_AXISYMMETRIC, &
-                      VOL_NONE, VOL_CELL_CENTRE, VOL_CELL_AVERAGE, &
+                      BBAR_NONE, BBAR_CELL_CENTRE, BBAR_CELL_AVERAGE, &
                       grid_2d_t, particles_2d_t, create_grid, create_particles, &
                       map_to_grid, solve_grid, map_to_particles, &
-                      update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, smooth_volumetric_strain
+                      update_strain_plane_strain_bbar, update_strain_axisymmetric_bbar, apply_bbar_cell_average
    implicit none
    private
    public :: collect_bbar
@@ -127,7 +127,7 @@ contains
       eps  = 0.5_wp + deps
       volp = [1.0_wp*1.04_wp, 3.0_wp*1.00_wp]
 
-      call smooth_volumetric_strain(xp, [0.0_wp, 0.0_wp], 1.0_wp, [1, 1], GEOM_PLANE_STRAIN, deps, eps, volp)
+      call apply_bbar_cell_average(xp, [0.0_wp, 0.0_wp], 1.0_wp, [1, 1], GEOM_PLANE_STRAIN, deps, eps, volp)
 
       exp_deps = 0.0_wp
       exp_deps(1, :) = [0.015_wp, -0.005_wp, 0.0_wp, 0.02_wp, 0.0_wp, 0.0_wp]
@@ -159,7 +159,7 @@ contains
       eps  = deps
       volp = [2.0_wp*1.06_wp, 2.0_wp*1.00_wp]
 
-      call smooth_volumetric_strain(xp, [0.0_wp, 0.0_wp], 1.0_wp, [1, 1], GEOM_AXISYMMETRIC, deps, eps, volp)
+      call apply_bbar_cell_average(xp, [0.0_wp, 0.0_wp], 1.0_wp, [1, 1], GEOM_AXISYMMETRIC, deps, eps, volp)
 
       exp_deps = 0.0_wp
       exp_deps(1, :) = [0.02_wp,  0.01_wp,  0.00_wp, 0.04_wp, 0.0_wp, 0.0_wp]
@@ -191,7 +191,7 @@ contains
       eps  = deps
       volp = [1.0_wp, 1.0_wp, 1.02_wp, 0.98_wp]
 
-      call smooth_volumetric_strain(xp, [0.0_wp, 0.0_wp], 1.0_wp, [2, 1], GEOM_PLANE_STRAIN, deps, eps, volp)
+      call apply_bbar_cell_average(xp, [0.0_wp, 0.0_wp], 1.0_wp, [2, 1], GEOM_PLANE_STRAIN, deps, eps, volp)
 
       call check(error, all(abs(deps(1:2, :) - deps_orig(1:2, :)) < tol), "pure deviatoric cell must not change")
       if (allocated(error)) return
@@ -217,7 +217,7 @@ contains
       vol_before = sum(volp)
       eps = deps
 
-      call smooth_volumetric_strain(xp, [-1.0_wp, 0.5_wp], 0.5_wp, [6, 4], GEOM_PLANE_STRAIN, deps, eps, volp)
+      call apply_bbar_cell_average(xp, [-1.0_wp, 0.5_wp], 0.5_wp, [6, 4], GEOM_PLANE_STRAIN, deps, eps, volp)
 
       dv_after = deps(:, 1) + deps(:, 2)
       call check(error, maxval(abs(dv_after - dv_before)) > 1.0e-4_wp, "smoothing must actually change non-uniform dv")
@@ -226,8 +226,8 @@ contains
    end subroutine test_avg_volume_conservation
 
    subroutine test_step_uniform(error)
-      !! Under an exact uniform expansion grid velocity (v = 0.2*x), VOL_CELL_CENTRE and VOL_CELL_AVERAGE
-      !! must both match VOL_NONE identically through map_to_particles.
+      !! Under an exact uniform expansion grid velocity (v = 0.2*x), BBAR_CELL_CENTRE and BBAR_CELL_AVERAGE
+      !! must both match BBAR_NONE identically through map_to_particles.
       type(error_type), allocatable, intent(out) :: error
       type(grid_2d_t)      :: g1, g2, g3
       type(particles_2d_t) :: p1, p2, p3
@@ -248,17 +248,17 @@ contains
       g2 = g1; p2 = p1
       g3 = g1; p3 = p1
 
-      call map_to_particles(g1, p1, dt, "usl", 1.0_wp, vol_smooth=VOL_NONE)
-      call map_to_particles(g2, p2, dt, "usl", 1.0_wp, vol_smooth=VOL_CELL_CENTRE)
-      call map_to_particles(g3, p3, dt, "usl", 1.0_wp, vol_smooth=VOL_CELL_AVERAGE)
+      call map_to_particles(g1, p1, dt, "usl", 1.0_wp, bbar=BBAR_NONE)
+      call map_to_particles(g2, p2, dt, "usl", 1.0_wp, bbar=BBAR_CELL_CENTRE)
+      call map_to_particles(g3, p3, dt, "usl", 1.0_wp, bbar=BBAR_CELL_AVERAGE)
 
       call check(error, maxval(abs(p1%deps)) > 1.0e-4_wp, "uniform expansion must produce non-zero strain")
       if (allocated(error)) return
       call check(error, all(abs(p1%deps - p2%deps) < 1.0e-10_wp) .and. all(abs(p1%vol - p2%vol) < 1.0e-10_wp), &
-                 "VOL_CELL_CENTRE must match VOL_NONE under uniform expansion")
+                 "BBAR_CELL_CENTRE must match BBAR_NONE under uniform expansion")
       if (allocated(error)) return
       call check(error, all(abs(p1%deps - p3%deps) < 1.0e-10_wp) .and. all(abs(p1%vol - p3%vol) < 1.0e-10_wp), &
-                 "VOL_CELL_AVERAGE must match VOL_NONE under uniform expansion")
+                 "BBAR_CELL_AVERAGE must match BBAR_NONE under uniform expansion")
    end subroutine test_step_uniform
 
 end module test_bbar
