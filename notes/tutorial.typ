@@ -1701,6 +1701,7 @@ Added 1D and 2D APIC (`TRANSFER_PIC_FLIP`, `TRANSFER_APIC`) in `src/mpm_apic.f90
   - Exact angular momentum round-trip on a spinning patch (`Lz_0 = Lz_1 = 6.210938` quadratic, `6.617188` cubic vs. `4.992188` pure PIC).
   - 80-step free-spinning elastic disk: APIC retains *100.00%* of initial angular momentum ($K_"apic" = 24.90$ vs. $K_"pic" = 4.70 times 10^(-6)$).
 - *Branches:* Goal-only stubs + failing unit tests are preserved on `apic-stubs` (`5702b04`) for hand-derivation; full kernels live on `main`.
+- #decided (2026-12-30) *Defer MLS-MPM (Hu et al. 2018) until the 3D GPU phase:* on uniform quadratic/cubic B-splines, MLS-MPM only differs from APIC by replacing exact shape-function gradients $nabla N_i(x_p)$ with $D_p^(-1) N_i(x_p)(x_i - x_p)$ to fuse P2G momentum and internal force into one scatter. Keeping exact `dshp` with APIC preserves the clean `grid%f` separation (nodal reactions, contact/drag forces before `solve_grid`, MUSL), avoids extra work around axisymmetric hoop terms, and has no accuracy downside — while constitutive integration dominates CPU runtime anyway. Revisit fused single-scatter MLS-MPM as a ~1.5--2#sym.times atomic-scatter optimization when scaling to 10M--100M particles on GPU.
 
 
 
