@@ -55,11 +55,9 @@ native  = ["base", "fast", "this-cpu"]
 quick   = ["base", "fast", "short-build"]
 
 [dependencies]
-# Material models, from the folder next to this one (branch main).
-critical-soil-models = { path = "../critical-soil-models" }
-
-# Tensor formulas, such as turning a stress. critical-soil-models uses it too, at a pinned commit: the folder here wins.
-csm-tensors = { path = "../csm-tensors" }
+# Material models and tensor helpers (default: GitHub; run `pixi run deps-local` to use sibling folders).
+critical-soil-models = { git = "https://github.com/CriticalSoilModels/critical-soil-models.git", branch = "main" }
+csm-tensors = { git = "https://github.com/CriticalSoilModels/csm-tensors.git", branch = "main" }
 
 [dev-dependencies]
 test-drive = { git = "https://github.com/fortran-lang/test-drive", tag = "v0.6.1" }

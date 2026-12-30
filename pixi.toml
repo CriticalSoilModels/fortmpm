@@ -31,6 +31,8 @@ LFORTRAN_LINKER = "gcc"
 
 [tasks]
 notes = "typst compile --root . notes/fortmpm.typ"
+deps-local  = "scripts/deps.sh local"
+deps-github = "scripts/deps.sh github"
 
 [tasks.test-lfortran]
 cmd = "scripts/fpm.sh test --profile debug"
