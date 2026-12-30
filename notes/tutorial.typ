@@ -1616,16 +1616,17 @@ Parametric study (`cooks_membrane_study.f90`, 42 runs in 86.8 s with `ifx --prof
 Reviewed AMD ROCm (`amdflang` targeting `gfx1100` / RX 7900 XTX), NVIDIA (`nvfortran` `-stdpar=gpu`, OpenMP target, OpenACC), and Jorge Gálvez Vallejo's `do concurrent` notes (`jorgeg94.github.io/posts/2025.11.21-doconcurrent/`).
 
 - *What changes in `fortMPM` for GPUs:* (1) replace full-grid `reduce(+:grid_mass, grid_mom)` in P2G and `internal_force` with atomics or cell-sorted scatters; (2) wrap the time loop in an explicit device data region (`!$omp target data`) so arrays stay resident on the GPU; (3) mark `critical-soil-models` routines device-callable (`!$omp declare target`); (4) sort particles by grid cell periodically so consecutive threads in a warp/wavefront access nearby grid nodes (random particle order causes uncoalesced grid accesses and atomic contention even if particle arrays are stride-1).
-- *CPU overhead of GPU-preferred `(np, ncomp)` layout* (tested on branch `bench-gpu-layout`, `ifx --profile native`, 2D plane strain, Quadratic B-splines, MUSL, 8 threads, ms/step):
+- *CPU overhead of GPU-preferred `(np, ncomp)` layout* (2D plane strain, Quadratic B-splines, MUSL, 8 threads, ms/step):
 #table(
-  columns: 5,
-  table.header([*Case*], [*`np`*], [*`(ncomp, np)`*], [*`(np, ncomp)`*], [*Change*]),
-  [Elastic 40k],      [40 000],  [5.33],  [4.55],  [$-14.7\%$],
-  [Mohr-Coulomb 40k], [40 000],  [18.27], [18.19], [$-0.5\%$],
-  [Elastic 490k],     [490 000], [62.13], [65.21], [$+5.0\%$],
-  [Mohr-Coulomb 490k],[490 000], [79.13], [79.69], [$+0.7\%$],
+  columns: 7,
+  table.header([*Case*], [*`np`*], [*`ifx` old*], [*`ifx` new*], [*LFortran old*], [*LFortran new*], [*LFortran gain*]),
+  [Elastic 40k],      [40 000],  [5.33],  [4.55],  [10.77], [4.70],  [2.3#sym.times],
+  [Mohr-Coulomb 40k], [40 000],  [18.27], [18.19], [18.80], [13.43], [1.4#sym.times],
+  [Elastic 490k],     [490 000], [62.13], [65.21], [105.4], [57.5],  [1.8#sym.times],
+  [Mohr-Coulomb 490k],[490 000], [79.13], [79.69], [119.6], [72.9],  [1.6#sym.times],
 )
-- #decided (2026-12-29, user) Switched all 1D and 2D particle and material arrays (`x`, `x_start`, `vel`, `f_ext`, `sig`, `deps`, `eps`, `state`) to `(np, ncomp)` now so future 3D/GPU loops do not need a later rewrite, while keeping `grid_2d_t` arrays as `(2, nn)` so both components of a node stay adjacent in cache during P2G/G2P. All 19 `fortMPM` test suites pass on `ifx` (`release` and `debug`) and `gfortran` (`debug`), and all 16 examples + tests + GUI in `fortMPM-analysis` are updated and verified.
+- #insight In LFortran `--profile release` (`--fast --fast-math`), the new `(np, ncomp)` kernels are 1.4#sym.times; to 2.3#sym.times faster on 8 threads (and 2.1#sym.times; to 2.4#sym.times faster on 1 thread) and *beat `ifx --profile native` on the 490k runs* (57.5 vs. 65.2 ms elastic, 72.9 vs. 79.7 ms Mohr-Coulomb). The big LFortran win comes from replacing inner-loop 2-element array slices (`vp(:, p_i)`, `deps(:, p_i)`) with scalar accumulators (`vx`, `vy`, `de1`, `de2`, `de4`), which cut `map_to_grid` and `map_to_particles` in half.
+- #decided (2026-12-29, user) Switched all 1D and 2D particle and material arrays (`x`, `x_start`, `vel`, `f_ext`, `sig`, `deps`, `eps`, `state`) to `(np, ncomp)` now so future 3D/GPU loops do not need a later rewrite, while keeping `grid_2d_t` arrays as `(2, nn)` so both components of a node stay adjacent in cache during P2G/G2P. All 19 `fortMPM` test suites pass on `ifx` (`release` and `debug`), `gfortran` (`debug`), and `lfortran` (`debug`), and all 16 examples + tests + GUI in `fortMPM-analysis` are updated and verified.
 
 
 
