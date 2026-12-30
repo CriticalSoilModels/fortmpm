@@ -1,15 +1,16 @@
 # fortMPM
 
-A material point method (MPM) code in modern Fortran, written step by step to understand the method and to grow
-into a research tool. The first target is a 1D explicit code.
+A material point method (MPM) solver library in modern Fortran, written step by step to understand the method and to grow
+into a research tool.
 
 The code is general and assumes nothing about the material: material models plug in through the stress update, which
-only sees a strain increment. Material properties are set in the examples.
+only sees a strain increment. Examples, plotting, animations and the cantilever GUI live in the sibling repository
+[fortMPM-analysis](../fortMPM-analysis).
 
 ## Status
 
-1D, linear shape functions, USL and MUSL, PIC, FLIP or a blend. Verified on a vibrating bar against the exact
-solution, with an energy budget.
+1D and 2D (plane strain), linear and quadratic B-spline shape functions, USL and MUSL, PIC, FLIP or a blend, stress
+rotation in 2D/3D, and `critical-soil-models` integration. Verified against exact solutions and an energy budget.
 
 ## Units
 
@@ -21,8 +22,7 @@ fortMPM uses m, s, t, kN and kPa. They are consistent: 1 t x 1 m/s2 = 1 kN.
 | Density | **t/m3** | water 1.0, steel 7.85; not kg/m3 |
 | Gravity | m/s2 | 9.81 |
 
-The solver itself has no units built in, but some constants in critical-soil-models assume kPa. The bar examples use
-made-up numbers without units.
+The solver itself has no units built in, but some constants in critical-soil-models assume kPa.
 
 ## Errors
 
@@ -46,36 +46,18 @@ and [csm-tensors](https://github.com/CriticalSoilModels/csm-tensors) must be in 
 ```sh
 pixi run test                      # with ifx, compiled for speed
 pixi run test-debug                # the same with array and other checks
-pixi run vibrating_bar             # writes a CSV and plots to output/vibrating_bar/
-pixi run soil_column               # soil from critical-soil-models under its own weight, output/soil_column/
-pixi run soil_collapse             # 2D: a block of soil slides out, with a GIF in output/soil_collapse/
-pixi run soil_column_mc            # the same with Mohr-Coulomb: does it yield? output/soil_column_mc/
+pixi run notes                     # compile notes/fortmpm.pdf
 ```
 
-Every example has a task with its name, which runs it with ifx and the number of threads that was fastest.
-`pixi run example NAME THREADS` runs it on another number.
-
-Compiler flags are in `fpm.toml`, as profiles that everybody uses: `debug`, `release`, `native` (faster, only for this processor) and
-`quick` (a shorter build with LFortran). For example, in `pixi shell -e ifx`: `scripts/fpm.sh run --profile native --example two_disks`.
-
-`pixi run gui` opens a window for the cantilever: change the mesh, the particles and the stiffness without recompiling. It is
-a separate project in `gui/`, so fortMPM itself does not need Qt. It is compiled with LFortran, in its fastest mode.
-
-The examples are grouped by what they test. The names are enough to run them, without the folder.
-
-| Folder in `example/` | Tests | Programs |
-|---|---|---|
-| `elastic_bar/` | time stepping, energy, particles crossing cells | `vibrating_bar`, `vibrating_bar_wrapped`, `large_bar`; in 2D `cantilever` |
-| `contact/` | bodies that touch, through the grid they share | in 2D `two_disks`, `bouncy_castle` |
-| `gravity/` | external force | `free_fall`, `soil_column`; in 2D `thrown_block`, `soil_strip` |
-| `soil_models/` | soil models from critical-soil-models in a moving column | `soil_column_mc`; in 2D `soil_collapse` |
+Compiler flags are in `fpm.toml`, as profiles that everybody uses: `debug`, `release`, `native` (faster, only for this
+processor) and `quick` (a shorter build with LFortran).
 
 The default compiler is ifx (Intel's licence applies); pixi downloads it. Other compilers: `test-lfortran`,
-`example-lfortran NAME`, `test-gfortran`, `example-gfortran NAME`. LFortran must be a development build newer than 0.71.0,
-in `~/opt/lfortran/current` or the folder in `LFORTRAN_HOME`.
+`test-gfortran`. LFortran must be a development build newer than 0.71.0, in `~/opt/lfortran/current` or the folder in
+`LFORTRAN_HOME`.
 
-The stress update is a `do concurrent` loop. ifx and LFortran run it in parallel, and `OMP_NUM_THREADS` sets the number of
-threads. gfortran 15.2 runs it on one thread.
+The stress update and particle-to-grid loops use `do concurrent`. ifx and LFortran run them in parallel, and
+`OMP_NUM_THREADS` sets the number of threads. gfortran 15.2 runs `do concurrent` on one thread.
 
 ## Notes
 

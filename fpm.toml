@@ -8,7 +8,7 @@ copyright = "Copyright 2026, Jonathan Moore"
 
 [build]
 auto-executables = true
-auto-examples = true      # model scripts: every program in example/ is found automatically
+auto-examples = false
 auto-tests = true
 module-naming = false
 
@@ -20,7 +20,7 @@ implicit-typing = false
 implicit-external = false
 source-form = "free"
 
-# Compilers and commands: pixi.toml. In short: pixi run test, pixi run example NAME
+# Compilers and commands: pixi.toml. In short: pixi run test, pixi run test-debug
 
 # ---- Compiler flags -----------------------------------------------------------------------------------------------------------
 # The same for everybody: choose a profile, not flags. fpm run --profile release --example NAME
@@ -55,10 +55,6 @@ native  = ["base", "fast", "this-cpu"]
 quick   = ["base", "fast", "short-build"]
 
 [dependencies]
-# Plotting. A normal dependency, so that model scripts get it along with fortMPM.
-# Pinned to a commit: it is version 0.1.0 and its API may change.
-fplotlib = { git = "https://github.com/fortran-lang/fplotlib", rev = "a4a6d6bc1415fd110215155b85c75bf54b32873d" }
-
 # Material models, from the folder next to this one (branch main).
 critical-soil-models = { path = "../critical-soil-models" }
 
