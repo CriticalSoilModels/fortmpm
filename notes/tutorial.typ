@@ -1581,6 +1581,37 @@ Implemented `cubic_shape_functions` in `src/mpm_shape.f90` ($C^2$ continuous, 4 
 - On Cook's membrane at $nu = 0.499$: $u_y = 7.382$ (vs. $7.403$ quadratic, $6.427$ linear, ref $approx 8.075$) and $p_"std" = 12.21$ (vs. $13.74$ quadratic, $40.14$ linear).
 - #insight Moving from linear to quadratic removes almost all interior checkerboarding; moving to cubic smooths the pressure further, but *higher-order B-splines alone do not remove the remaining ~8% volumetric locking* at $nu = 0.499$, because 4 particles per cell still over-constrain $nabla dot bold(v) approx 0$. Volumetric strain smoothing (B-bar) is needed for that.
 
+=== S11.5 Cook's membrane: Q9 SRI FEM reference and $h$ / `ppc` parametric study (`fortMPM-analysis`, 2026-12-29)
+
+Added a built-in locking-free body-fitted Q9 FEM solver with selective reduced integration (SRI: $3 times 3$ Gauss for deviatoric, $2 times 2$ for volumetric; $24 times 24$ Q9 elements, converged to $< 0.05\%$) to `cooks_membrane.f90` and `cooks_membrane_study.f90`, giving an exact small-strain plane-strain reference $u_"ref"(nu)$ for any $nu$ ($9.560$ at $nu = 0.30$, $8.094$ at $nu = 0.495$, $8.054$ at $nu = 0.499$, $8.045$ at $nu = 0.4999$).
+
+Parametric study (`cooks_membrane_study.f90`, 42 runs in 86.8 s with `ifx --profile native` on 8 threads; all values are $u_y \/ u_"ref"(nu)$ in %):
+
+*Grid refinement (`ppc = 2`, 4 MPs/cell):*
+#table(
+  columns: 8,
+  table.header([*$h$ (m)*], [*cells in $x$*], [*lin (0.30)*], [*quad (0.30)*], [*cub (0.30)*], [*lin (0.495)*], [*quad (0.495)*], [*cub (0.495)*]),
+  [8], [6],  [76.4], [81.3], [81.9], [58.4], [79.1], [77.7],
+  [4], [12], [87.6], [90.4], [88.8], [77.3], [87.7], [86.4],
+  [2], [24], [93.5], [94.7], [93.8], [88.0], [92.9], [92.3],
+  [1], [48], [96.5], [97.2], [96.8], [93.7], [96.2], [95.8],
+)
+
+*Particles per cell ($h = 2$ m, 24 cells in $x$):*
+#table(
+  columns: 8,
+  table.header([*`ppc` (1D)*], [*MPs/cell*], [*lin (0.30)*], [*quad (0.30)*], [*cub (0.30)*], [*lin (0.495)*], [*quad (0.495)*], [*cub (0.495)*]),
+  [1], [1],  [92.5], [92.7], [94.2], [90.3], [90.5], [92.3],
+  [2], [4],  [93.5], [94.7], [93.8], [88.0], [92.9], [92.3],
+  [3], [9],  [94.1], [95.1], [95.3], [88.2], [93.2], [93.8],
+  [4], [16], [95.1], [96.2], [96.2], [88.8], [94.3], [94.6],
+)
+
+- #insight *First-order $O(h)$ convergence at $nu = 0.30$* for all three bases (halving $h$ halves the error from ~24% #sym.arrow 12% #sym.arrow 6% #sym.arrow 3%): the error is dominated by staircasing the slanted trapezoidal boundary on a Cartesian grid, not by the interior basis order.
+- #insight *Volumetric locking on coarse grids:* at $h = 8$ m and $nu = 0.495$, linear drops 18 percentage points relative to its $nu = 0.30$ value (76.4% #sym.arrow 58.4%), whereas quadratic drops only 2.2 points (81.3% #sym.arrow 79.1%).
+- #insight *Adding MPs/cell makes linear locking worse:* at $nu = 0.495$, 1 MP/cell acts like reduced integration (90.3%), while going to 4 MPs/cell over-constrains $nabla dot bold(v) = 0$ on each Q1 cell and drops the tip deflection to 88.0%; 9 and 16 MPs/cell barely recover (88.2%, 88.8%). Quadratic and cubic improve monotonically with `ppc` (up to 94.3% and 94.6% at 16 MPs/cell).
+
+
 
 
 
