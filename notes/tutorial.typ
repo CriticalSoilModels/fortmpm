@@ -1628,6 +1628,22 @@ Reviewed AMD ROCm (`amdflang` targeting `gfx1100` / RX 7900 XTX), NVIDIA (`nvfor
 - #insight In LFortran `--profile release` (`--fast --fast-math`), the new `(np, ncomp)` kernels are 1.4#sym.times; to 2.3#sym.times faster on 8 threads (and 2.1#sym.times; to 2.4#sym.times faster on 1 thread) and *beat `ifx --profile native` on the 490k runs* (57.5 vs. 65.2 ms elastic, 72.9 vs. 79.7 ms Mohr-Coulomb). The big LFortran win comes from replacing inner-loop 2-element array slices (`vp(:, p_i)`, `deps(:, p_i)`) with scalar accumulators (`vx`, `vy`, `de1`, `de2`, `de4`), which cut `map_to_grid` and `map_to_particles` in half.
 - #decided (2026-12-29, user) Switched all 1D and 2D particle and material arrays (`x`, `x_start`, `vel`, `f_ext`, `sig`, `deps`, `eps`, `state`) to `(np, ncomp)` now so future 3D/GPU loops do not need a later rewrite, while keeping `grid_2d_t` arrays as `(2, nn)` so both components of a node stay adjacent in cache during P2G/G2P. All 19 `fortMPM` test suites pass on `ifx` (`release` and `debug`), `gfortran` (`debug`), and `lfortran` (`debug`), and all 16 examples + tests + GUI in `fortMPM-analysis` are updated and verified.
 
+*Particle memory footprint and future 3D/GPU trims (2026-12-30, `wp = 8` B):*
+#table(
+  columns: 4,
+  table.header([*Field*], [*2D (B/p)*], [*3D (B/p)*], [*Role*]),
+  [`x`, `vel`, `f_ext`, `m`, `vol`, `sig`], [112], [136], [Core state needed every step],
+  [`deps` (`(np, 6)`)],                      [48],  [48],  [Step interface (`map_to_particles` #sym.arrow `update_stress`)],
+  [`c_affine` (`(np, 4)` / `(np, 9)`)],      [32],  [72],  [APIC only],
+  [`eps` (`(np, 6)`)],                       [48],  [48],  [Diagnostic only (soil models never read it)],
+  [`x_start` (`(np, 2)` / `(np, 3)`)],       [16],  [24],  [Post-processing convenience (`x - x_start`)],
+  [`domega` (`(np)` / `(np, 3)`)],           [8],   [24],  [Internal scratch between `update_strain` and `rotate_stress`],
+  [`mat` (`(np)`, `integer`)],               [4],   [4],   [Setup only (`assign_particles`)],
+  [*Total*],                                 [*268*], [*356*], [~26.8 GB (2D) / ~35.6 GB (3D) at 100M particles],
+)
+- On CPU today, the flat SoA layout has zero cache penalty for unused fields (268 MB at 1M particles), so no refactor yet.
+- Future 3D/GPU trims when scaling to 10M--100M particles: (1) allocate `c_affine` lazily (only for `TRANSFER_APIC`); (2) drop `domega` from the particle type (keep it local to `map_to_particles` or rotate stress inline); (3) make `eps` and `x_start` optional; (4) fuse strain + stress rotation + constitutive update (or chunk it) to keep `deps` in registers, cutting core 3D state down to ~136--140 B/particle (~14 GB at 100M, fitting a 24 GB GPU alongside grid and material state).
+
 === S11.7 Volumetric locking mitigation: cell-centre $bar(B)$ and cell-averaged smoothing (2026-12-29)
 
 Added `BBAR_NONE`, `BBAR_CELL_CENTRE` (1-pass cell-centre $bar(B)$: `update_strain_plane_strain_bbar`, `update_strain_axisymmetric_bbar`), and `BBAR_CELL_AVERAGE` (2-pass volume-weighted cell average: `apply_bbar_cell_average`) in `src/mpm_bbar.f90` (split out from `src/mpm_g2p.f90` alongside `src/mpm_strain.f90`, sharing the per-particle strain/spin helpers `particle_strain_plane_strain` and `particle_strain_axisymmetric`), dispatched once per step via optional `bbar` on `map_to_particles_2d` (zero branches inside hot loops). Plane strain shifts 2 active normal components (keeping $Delta epsilon_(33) = 0$); axisymmetry shifts all 3 normal components (hoop active). Added 7-test suite `test/test_bbar.f90`; all 20 suites pass on `ifx` (`release`, `debug`), `gfortran` (`debug`), and `lfortran` (`debug`).
