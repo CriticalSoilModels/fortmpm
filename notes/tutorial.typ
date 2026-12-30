@@ -1556,5 +1556,23 @@ Two examples added in `../fortMPM-analysis`:
   - Volume error: 5.47% ($h = 0.05$ m) #sym.arrow 1.48% ($h = 0.025$ m) #sym.arrow 0.50% ($h = 0.0125$ m).
   - Energy kept after bounce: 97.9% #sym.arrow 99.4% #sym.arrow 99.75%; speed kept: 0.935 #sym.arrow 0.985 #sym.arrow 0.991; axial momentum conserved to $10^(-14)$; built-in contact gap stays ~2.3 cells across all three grids (same as `two_disks`).
 
+=== S11.3 Volumetric locking: Cook's membrane in 2D plane strain (`fortMPM-analysis`, 2026-12-29)
+
+Added `example/elastic_bar/cooks_membrane.f90` in `../fortMPM-analysis`: standard trapezoid $(0,0)$--$(48,44)$--$(48,60)$--$(0,44)$, clamped at $x = 0$, $E = 240.565$, $h = 2$, `ppc = 2`, small load $F = 1$ scaled by 100 to isolate pure volumetric locking from geometric stiffening (incompressible plane-strain reference $u_y approx 8.075$ at $nu arrow 0.5$).
+
+#table(
+  columns: 7,
+  table.header([*$nu$*], [*$u_y$ lin*], [*$u_y$ quad*], [*lin\/ref (%)*], [*quad\/ref (%)*], [*$p_"std"$ lin*], [*$p_"std"$ quad*]),
+  [0.300], [8.940], [9.049], [110.7], [112.1], [5.10], [5.11],
+  [0.450], [7.869], [7.995], [97.5],  [99.0],  [6.05], [5.91],
+  [0.490], [7.325], [7.592], [90.7],  [94.0],  [8.98], [6.73],
+  [0.495], [7.125], [7.522], [88.2],  [93.2],  [13.22], [7.58],
+  [0.499], [6.427], [7.403], [79.6],  [91.7],  [40.14], [13.74],
+)
+
+- #insight Linear MPM locks severely at $nu = 0.499$ (20% too stiff, 8#sym.times pressure standard deviation, heavy red--blue checkerboarding across the membrane). Quadratic B-splines remove most of the interior checkerboarding but still lock ~8% in tip deflection with localized pressure noise at the clamped corner $(0, 44)$ and sloped boundary.
+- #todo Re-run `cooks_membrane` once cell-averaged volumetric strain smoothing ($bar(F)$ / B-bar) is added.
+
+
 
 
