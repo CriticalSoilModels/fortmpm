@@ -159,9 +159,10 @@ contains
       hoop_weight  = merge(1.0_wp, 0.0_wp, geometry == GEOM_AXISYMMETRIC)
       inv_n_normal = merge(1.0_wp / 3.0_wp, 0.5_wp, geometry == GEOM_AXISYMMETRIC)
 
-      ! Pass 1: accumulate start-of-step volume and volume-weighted volumetric strain per cell
-      do concurrent (p_i = 1:size(volp)) local(cell_x, cell_y, cell_id, deps_vol, vol_start, x_p) &
-         reduce(+: cell_vol, cell_vol_deps)
+      ! Pass 1: accumulate start-of-step volume and volume-weighted volumetric strain per cell.
+      ! Plain do loop: gfortran 15.2 attaches ivdep to do concurrent even with reduce(+: array),
+      ! auto-vectorizing this scatter-add and dropping updates when adjacent particles share a cell.
+      do p_i = 1, size(volp)
          x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
          call particle_cell(x_p, x_min, h, n_cells, cell_x, cell_y)
          cell_id = (cell_y - 1) * n_cells(1) + cell_x
