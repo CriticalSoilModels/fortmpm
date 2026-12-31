@@ -160,7 +160,7 @@ contains
       inv_n_normal = merge(1.0_wp / 3.0_wp, 0.5_wp, geometry == GEOM_AXISYMMETRIC)
 
       ! Pass 1: accumulate start-of-step volume and volume-weighted volumetric strain per cell.
-      ! Plain do loop: gfortran 15.2 attaches ivdep to do concurrent even with reduce(+: array),
+      ! Plain do loop: gfortran 15.2 / 16.2 attaches ivdep to do concurrent even with reduce(+: array),
       ! auto-vectorizing this scatter-add and dropping updates when adjacent particles share a cell.
       do p_i = 1, size(volp)
          x_p(1) = xp(p_i, 1); x_p(2) = xp(p_i, 2)
